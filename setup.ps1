@@ -1,14 +1,28 @@
+param(
+    [ValidateSet("Official", "Offline")]
+    [string]$Mode = "Offline",
+
+    [ValidateSet("Latest", "Alphabetical")]
+    [string]$ArchiveStrategy = "Alphabetical",
+
+    [ValidateSet("User", "Machine")]
+    [string]$PathScope = "User",
+
+    [string]$FlutterRoot = (Join-Path $env:USERPROFILE "develop"),
+    [string]$AndroidSdkRoot = (Join-Path $env:LOCALAPPDATA "Android\Sdk"),
+
+    [switch]$NonInteractive,
+    [switch]$KeepLog
+)
+
 # Self-elevate the script if required
 if (-not ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole] 'Administrator')) {
 
     # script path
     $script = $MyInvocation.MyCommand.Path
 
-    # pass any arguments that exist when running
-    $args = $MyInvocation.UnboundArguments -join ' '
-
-    # set PowerShell options to work in a new window with Admin permissions
-    $psArgs = "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$script`" $args"
+    # pass any arguments exactly as provided
+    $psArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $script) + $MyInvocation.UnboundArguments
 
     # start the new process with Admin permissions
     Start-Process -FilePath "powershell.exe" -ArgumentList $psArgs -Verb RunAs
@@ -16,7 +30,7 @@ if (-not ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdent
     # stop the current script
     exit
 }
-#  add check for existing flutter installation and back it up
+# add check for existing flutter installation and back it up
 # Set execution policy for current process
 # Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process
 
@@ -39,44 +53,220 @@ function Write-Log {
     if ($IsError) { $global:HasError = $true }
 }
 
+# Return full archive extension and correctly detect .tar.gz
+function Get-ArchiveExtension {
+    param([string]$ArchivePath)
+
+    if ($ArchivePath.ToLower().EndsWith(".tar.gz")) {
+        return ".tar.gz"
+    }
+
+    return [System.IO.Path]::GetExtension($ArchivePath).ToLower()
+}
+
+# Locate a CLI tool from PATH first, then known installation directories
+function Find-ToolInPaths {
+    param(
+        [string]$CommandName,
+        [string[]]$FallbackPaths
+    )
+
+    $command = Get-Command $CommandName -ErrorAction SilentlyContinue
+    if ($command) {
+        return $command.Source
+    }
+
+    foreach ($path in $FallbackPaths) {
+        if (Test-Path $path) {
+            return $path
+        }
+    }
+
+    return $null
+}
+
+# Return extraction strategy for a specific archive path
+function Get-ExtractionTool {
+    param([string]$ArchivePath)
+
+    $extension = Get-ArchiveExtension -ArchivePath $ArchivePath
+    $result = @{
+        Extension = $extension
+        Tool = $null
+        Type = $null
+    }
+
+    switch ($extension) {
+        ".zip" {
+            $result.Tool = "PowerShell"
+            $result.Type = "PowerShellZip"
+        }
+        ".rar" {
+            $winrar = Find-ToolInPaths -CommandName "rar.exe" -FallbackPaths @(
+                "C:\Program Files\WinRAR\rar.exe",
+                "C:\Program Files (x86)\WinRAR\rar.exe"
+            )
+
+            if ($winrar) {
+                $result.Tool = $winrar
+                $result.Type = "WinRAR"
+            }
+        }
+        ".7z" {
+            $sevenzip = Find-ToolInPaths -CommandName "7z.exe" -FallbackPaths @(
+                "C:\Program Files\7-Zip\7z.exe",
+                "C:\Program Files (x86)\7-Zip\7z.exe"
+            )
+
+            if ($sevenzip) {
+                $result.Tool = $sevenzip
+                $result.Type = "SevenZip"
+            }
+        }
+        ".tar.gz" {
+            $tar = Get-Command "tar.exe" -ErrorAction SilentlyContinue
+            if ($tar) {
+                $result.Tool = $tar.Source
+                $result.Type = "Tar"
+            }
+            else {
+                $sevenzip = Find-ToolInPaths -CommandName "7z.exe" -FallbackPaths @(
+                    "C:\Program Files\7-Zip\7z.exe",
+                    "C:\Program Files (x86)\7-Zip\7z.exe"
+                )
+
+                if ($sevenzip) {
+                    $result.Tool = $sevenzip
+                    $result.Type = "SevenZipTarGz"
+                }
+            }
+        }
+    }
+
+    return $result
+}
+
+# Discover archive candidates and return deterministic ordering
+function Get-ArchiveCandidates {
+    param(
+        [string]$BasePath,
+        [string[]]$Patterns,
+        [ValidateSet("Latest", "Alphabetical")]
+        [string]$Strategy = "Alphabetical"
+    )
+
+    $candidates = foreach ($pattern in $Patterns) {
+        Get-ChildItem -Path $BasePath -File -Filter $pattern -ErrorAction SilentlyContinue
+    }
+
+    if (-not $candidates) {
+        return @()
+    }
+
+    $uniqueCandidates = $candidates | Sort-Object FullName -Unique
+
+    if ($Strategy -eq "Latest") {
+        return @($uniqueCandidates | Sort-Object -Property LastWriteTime, Name -Descending)
+    }
+
+    return @($uniqueCandidates | Sort-Object Name)
+}
+
+function Get-PathKey {
+    param([string]$PathValue)
+
+    return $PathValue.Trim().TrimEnd('\\').ToLowerInvariant()
+}
+
+# Append entries to PATH safely, deduplicating existing values
+function Add-PathEntries {
+    param(
+        [string[]]$Entries,
+        [ValidateSet("User", "Machine")]
+        [string]$Scope = "User"
+    )
+
+    $currentRawPath = [Environment]::GetEnvironmentVariable("Path", $Scope)
+    $currentEntries = @()
+    if ($currentRawPath) {
+        $currentEntries = $currentRawPath -split ';'
+    }
+
+    $orderedPath = New-Object System.Collections.Generic.List[string]
+    $seen = @{}
+
+    foreach ($entry in $currentEntries) {
+        if ([string]::IsNullOrWhiteSpace($entry)) {
+            continue
+        }
+
+        $trimmed = $entry.Trim().TrimEnd('\\')
+        $key = Get-PathKey -PathValue $trimmed
+        if (-not $seen.ContainsKey($key)) {
+            $seen[$key] = $true
+            $orderedPath.Add($trimmed)
+        }
+    }
+
+    $added = New-Object System.Collections.Generic.List[string]
+    foreach ($entry in $Entries) {
+        if ([string]::IsNullOrWhiteSpace($entry)) {
+            continue
+        }
+
+        $trimmed = $entry.Trim().TrimEnd('\\')
+        if (-not (Test-Path $trimmed)) {
+            continue
+        }
+
+        $key = Get-PathKey -PathValue $trimmed
+        if (-not $seen.ContainsKey($key)) {
+            $seen[$key] = $true
+            $orderedPath.Add($trimmed)
+            $added.Add($trimmed)
+        }
+    }
+
+    [Environment]::SetEnvironmentVariable("Path", ($orderedPath -join ';'), $Scope)
+    return $added.ToArray()
+}
+
 # Function to install Android Studio
 function Install-AndroidStudio {
     param(
         [string]$InstallerPath,
         [string]$InstallPath = "C:\Program Files\Android"
     )
-    
+
     try {
         Write-Log "Installing Android Studio to $InstallPath..." "Cyan"
-        
+
         # Create installation directory if it doesn't exist
         if (-not (Test-Path $InstallPath)) {
             New-Item -ItemType Directory -Force -Path $InstallPath | Out-Null
             Write-Log "`u{2714} Created installation directory: $InstallPath" "Green"
         }
-        
+
         # Check if it's an executable installer
         $extension = [System.IO.Path]::GetExtension($InstallerPath).ToLower()
-        
+
         if ($extension -eq ".exe") {
             # Run silent installation for .exe files
             Write-Log "Running Android Studio installer silently..." "Cyan"
             $process = Start-Process -FilePath $InstallerPath -ArgumentList "/S", "/D=$InstallPath" -Wait -PassThru -NoNewWindow
-            
+
             if ($process.ExitCode -eq 0) {
                 Write-Log "`u{2714} Android Studio installed successfully" "Green"
                 return $true
             }
-            else {
-                Write-Log "`u{274C} Android Studio installation failed with exit code: $($process.ExitCode)" "Red" -IsError
-                return $false
-            }
+
+            Write-Log "`u{274C} Android Studio installation failed with exit code: $($process.ExitCode)" "Red" -IsError
+            return $false
         }
-        else {
-            # For archive files, extract them
-            Write-Log "Extracting Android Studio archive..." "Cyan"
-            return Extract-Archive -ArchivePath $InstallerPath -DestinationPath $InstallPath
-        }
+
+        # For archive files, extract them
+        Write-Log "Extracting Android Studio archive..." "Cyan"
+        return Extract-Archive -ArchivePath $InstallerPath -DestinationPath $InstallPath
     }
     catch {
         Write-Log "`u{274C} Error installing Android Studio: $($_.Exception.Message)" "Red" -IsError
@@ -84,48 +274,87 @@ function Install-AndroidStudio {
     }
 }
 
-# Function to extract archives with proper error handling
+# Function to extract archives with robust tool handling
 function Extract-Archive {
     param(
         [string]$ArchivePath,
         [string]$DestinationPath,
-        [string]$ExtractionTool = $null,
-        [string]$ExtractionCommand = $null
+        [hashtable]$ToolInfo = $null
     )
-    
+
     try {
-        if (-not $ExtractionTool -or -not $ExtractionCommand) {
-            # Determine extraction tool if not provided
-            $archiveExtension = [System.IO.Path]::GetExtension($ArchivePath).ToLower()
-            $toolInfo = Get-ExtractionTool -Extension $archiveExtension
-            $ExtractionTool = $toolInfo.Tool
-            $ExtractionCommand = $toolInfo.Command
+        if (-not $ToolInfo) {
+            $ToolInfo = Get-ExtractionTool -ArchivePath $ArchivePath
         }
-        
-        if (-not $ExtractionTool) {
+
+        if (-not $ToolInfo -or -not $ToolInfo.Type) {
             Write-Log "`u{274C} No suitable extraction tool found for archive: $ArchivePath" "Red" -IsError
             return $false
         }
-        
+
         # Create destination directory
         New-Item -ItemType Directory -Force -Path $DestinationPath | Out-Null
-        
-        if ($ExtractionTool -eq "PowerShell") {
-            # Use PowerShell Expand-Archive for ZIP files
-            Expand-Archive -Path $ArchivePath -DestinationPath $DestinationPath -Force
-        }
-        else {
-            # Use external tool (WinRAR, 7-Zip, tar)
-            if ($ExtractionCommand -eq "-xzf") {
-                # tar command
-                & $ExtractionTool $ExtractionCommand $ArchivePath -C $DestinationPath
+
+        switch ($ToolInfo.Type) {
+            "PowerShellZip" {
+                Expand-Archive -Path $ArchivePath -DestinationPath $DestinationPath -Force
             }
-            else {
-                # WinRAR or 7-Zip command
-                & $ExtractionTool x -y "`"$ArchivePath`"" "`"$DestinationPath\`""
+
+            "Tar" {
+                & $ToolInfo.Tool -xzf $ArchivePath -C $DestinationPath
+                if ($LASTEXITCODE -ne 0) {
+                    throw "tar failed with exit code $LASTEXITCODE"
+                }
+            }
+
+            "WinRAR" {
+                & $ToolInfo.Tool x -y $ArchivePath "$DestinationPath\"
+                if ($LASTEXITCODE -gt 1) {
+                    throw "WinRAR failed with exit code $LASTEXITCODE"
+                }
+            }
+
+            "SevenZip" {
+                & $ToolInfo.Tool x $ArchivePath "-o$DestinationPath" -y
+                if ($LASTEXITCODE -gt 1) {
+                    throw "7-Zip failed with exit code $LASTEXITCODE"
+                }
+            }
+
+            "SevenZipTarGz" {
+                $tempDir = Join-Path $env:TEMP ("flutter_setup_" + [guid]::NewGuid().ToString())
+                New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+
+                try {
+                    # Step 1: extract .gz layer to temp
+                    & $ToolInfo.Tool x $ArchivePath "-o$tempDir" -y
+                    if ($LASTEXITCODE -gt 1) {
+                        throw "7-Zip failed while extracting .gz layer. Exit code: $LASTEXITCODE"
+                    }
+
+                    # Step 2: locate produced .tar and extract it to destination
+                    $tarFile = Get-ChildItem -Path $tempDir -File -Filter "*.tar" -ErrorAction SilentlyContinue | Select-Object -First 1
+                    if (-not $tarFile) {
+                        throw "Unable to find .tar payload after extracting $ArchivePath"
+                    }
+
+                    & $ToolInfo.Tool x $tarFile.FullName "-o$DestinationPath" -y
+                    if ($LASTEXITCODE -gt 1) {
+                        throw "7-Zip failed while extracting .tar payload. Exit code: $LASTEXITCODE"
+                    }
+                }
+                finally {
+                    if (Test-Path $tempDir) {
+                        Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+
+            default {
+                throw "Unsupported extraction type: $($ToolInfo.Type)"
             }
         }
-        
+
         Write-Log "`u{2714} Archive extracted successfully: $([System.IO.Path]::GetFileName($ArchivePath))" "Green"
         return $true
     }
@@ -133,91 +362,6 @@ function Extract-Archive {
         Write-Log "`u{274C} Error extracting archive: $($_.Exception.Message)" "Red" -IsError
         return $false
     }
-}
-
-# Function to get extraction tool information
-function Get-ExtractionTool {
-    param([string]$Extension)
-    
-    $result = @{ Tool = $null; Command = $null }
-    
-    switch ($Extension) {
-        ".rar" {
-            # Find WinRAR
-            $winrar = (Get-Command "rar.exe" -ErrorAction SilentlyContinue).Source
-            if (-not $winrar) {
-                $possiblePaths = @(
-                    "C:\Program Files\WinRAR\rar.exe",
-                    "C:\Program Files (x86)\WinRAR\rar.exe"
-                )
-                foreach ($path in $possiblePaths) {
-                    if (Test-Path $path) {
-                        $winrar = $path
-                        break
-                    }
-                }
-            }
-            if ($winrar) {
-                $result.Tool = $winrar
-                $result.Command = "x -y"
-            }
-        }
-        ".zip" {
-            # Use PowerShell built-in Expand-Archive
-            $result.Tool = "PowerShell"
-            $result.Command = "Expand-Archive"
-        }
-        ".7z" {
-            # Find 7-Zip
-            $sevenzip = (Get-Command "7z.exe" -ErrorAction SilentlyContinue).Source
-            if (-not $sevenzip) {
-                $possiblePaths = @(
-                    "C:\Program Files\7-Zip\7z.exe",
-                    "C:\Program Files (x86)\7-Zip\7z.exe"
-                )
-                foreach ($path in $possiblePaths) {
-                    if (Test-Path $path) {
-                        $sevenzip = $path
-                        break
-                    }
-                }
-            }
-            if ($sevenzip) {
-                $result.Tool = $sevenzip
-                $result.Command = "x -y"
-            }
-        }
-        ".gz" {
-            # For tar.gz files, try to find tar or 7-Zip
-            $tar = (Get-Command "tar.exe" -ErrorAction SilentlyContinue).Source
-            if ($tar) {
-                $result.Tool = $tar
-                $result.Command = "-xzf"
-            }
-            else {
-                # Try 7-Zip as fallback
-                $sevenzip = (Get-Command "7z.exe" -ErrorAction SilentlyContinue).Source
-                if (-not $sevenzip) {
-                    $possiblePaths = @(
-                        "C:\Program Files\7-Zip\7z.exe",
-                        "C:\Program Files (x86)\7-Zip\7z.exe"
-                    )
-                    foreach ($path in $possiblePaths) {
-                        if (Test-Path $path) {
-                            $sevenzip = $path
-                            break
-                        }
-                    }
-                }
-                if ($sevenzip) {
-                    $result.Tool = $sevenzip
-                    $result.Command = "x -y"
-                }
-            }
-        }
-    }
-    
-    return $result
 }
 
 # Start log
@@ -242,270 +386,153 @@ try {
     $gradleArchive = $null
     $androidStudioArchive = $null
     $androidSdkArchive = $null
-    
-    # Look for Flutter archive with any name starting with "flutter" and any extension
+
+    Write-Log "Setup mode: $Mode" "Cyan"
+    Write-Log "Archive selection strategy: $ArchiveStrategy" "Cyan"
+    Write-Log "PATH scope: $PathScope" "Cyan"
+
+    # Flutter archive candidates
     $flutterPatterns = @("flutter*.rar", "flutter*.zip", "flutter*.7z", "flutter*.tar.gz")
-    $allFlutterFiles = @()
-    
-    foreach ($pattern in $flutterPatterns) {
-        $found = Get-ChildItem -Path $scriptPath -Name $pattern -ErrorAction SilentlyContinue
-        if ($found) {
-            $allFlutterFiles += $found
-        }
-    }
-    
-    if ($allFlutterFiles.Count -gt 1) {
+    $flutterCandidates = @(Get-ArchiveCandidates -BasePath $scriptPath -Patterns $flutterPatterns -Strategy $ArchiveStrategy)
+
+    if ($flutterCandidates.Count -gt 1) {
         Write-Log "`u{26A0} Multiple Flutter archives found:" "Yellow"
-        foreach ($file in $allFlutterFiles) {
-            Write-Log "`u{2022} $file" "Yellow"
+        foreach ($file in $flutterCandidates) {
+            Write-Log "`u{2022} $($file.Name)" "Yellow"
         }
-        Write-Log "`u{26A0} Using the first one: $($allFlutterFiles[0])" "Yellow"
-        Write-Log "`u{26A0} To use a different version, rename or move other Flutter archives" "Yellow"
+        Write-Log "`u{26A0} Using the first one by strategy ($ArchiveStrategy): $($flutterCandidates[0].Name)" "Yellow"
     }
-    
-    if ($allFlutterFiles.Count -gt 0) {
-        $flutterArchive = Join-Path $scriptPath $allFlutterFiles[0]
-        Write-Log "`u{2714} Selected Flutter archive: $($allFlutterFiles[0])" "Green"
+
+    if ($flutterCandidates.Count -gt 0) {
+        $flutterArchive = $flutterCandidates[0].FullName
+        Write-Log "`u{2714} Selected Flutter archive: $($flutterCandidates[0].Name)" "Green"
     }
-    
-    # Look for Android Studio archive (must start with "android-studio")
+
+    # Android Studio archive candidates
     Write-Log "Searching for Android Studio files (android-studio*.*)..." "Cyan"
     $androidStudioPatterns = @("android-studio*.exe", "android-studio*.rar", "android-studio*.zip", "android-studio*.7z")
-    $allAndroidStudioFiles = @()
-    
-    foreach ($pattern in $androidStudioPatterns) {
-        $found = Get-ChildItem -Path $scriptPath -Name $pattern -ErrorAction SilentlyContinue
-        if ($found) {
-            if ($found -is [System.Array]) {
-                $allAndroidStudioFiles += $found
-            }
-            else {
-                $allAndroidStudioFiles += $found
-            }
-        }
-    }
-    
-    # Remove duplicates
-    $allAndroidStudioFiles = $allAndroidStudioFiles | Select-Object -Unique
-    
-    if ($allAndroidStudioFiles.Count -gt 1) {
+    $androidStudioCandidates = @(Get-ArchiveCandidates -BasePath $scriptPath -Patterns $androidStudioPatterns -Strategy $ArchiveStrategy)
+
+    if ($androidStudioCandidates.Count -gt 1) {
         Write-Log "`u{26A0} Multiple Android Studio files found:" "Yellow"
-        foreach ($file in $allAndroidStudioFiles) {
-            Write-Log "`u{2022} $file" "Yellow"
+        foreach ($file in $androidStudioCandidates) {
+            Write-Log "`u{2022} $($file.Name)" "Yellow"
         }
-        Write-Log "`u{26A0} Using the first one: $($allAndroidStudioFiles[0])" "Yellow"
+        Write-Log "`u{26A0} Using the first one by strategy ($ArchiveStrategy): $($androidStudioCandidates[0].Name)" "Yellow"
     }
-    
-    if ($allAndroidStudioFiles.Count -gt 0) {
-        $androidStudioArchive = Join-Path $scriptPath $allAndroidStudioFiles[0]
-        Write-Log "`u{2714} Selected Android Studio file: $($allAndroidStudioFiles[0])" "Green"
+
+    if ($androidStudioCandidates.Count -gt 0) {
+        $androidStudioArchive = $androidStudioCandidates[0].FullName
+        Write-Log "`u{2714} Selected Android Studio file: $($androidStudioCandidates[0].Name)" "Green"
     }
-    
-    # Look for Android SDK archive (exclude android-studio files)
-    # Search for files that start with "android" but NOT "android-studio"
-    # Also search for files starting with "sdk"
+
+    # Android SDK archive candidates (exclude android-studio*)
     Write-Log "Searching for Android SDK files (android*.rar/zip/7z or sdk*.rar/zip/7z, excluding android-studio*)..." "Cyan"
-    $allAndroidSdkFiles = @()
-    
-    # Get all files in the script directory
-    $allFiles = Get-ChildItem -Path $scriptPath -File -ErrorAction SilentlyContinue | Where-Object {
-        $name = $_.Name
-        # Check if file matches Android SDK patterns but NOT Android Studio
-        ($name -like "android*.rar" -or $name -like "android*.zip" -or $name -like "android*.7z" -or 
-        $name -like "sdk*.rar" -or $name -like "sdk*.zip" -or $name -like "sdk*.7z") -and
-        $name -notlike "android-studio*" -and $name -notlike "Android Studio*"
+    $androidSdkPatterns = @("android*.rar", "android*.zip", "android*.7z", "sdk*.rar", "sdk*.zip", "sdk*.7z")
+    $androidSdkCandidates = @(Get-ArchiveCandidates -BasePath $scriptPath -Patterns $androidSdkPatterns -Strategy $ArchiveStrategy | Where-Object {
+        $_.Name -notlike "android-studio*" -and $_.Name -notlike "Android Studio*"
+    })
+
+    if ($ArchiveStrategy -eq "Latest") {
+        $androidSdkCandidates = @($androidSdkCandidates | Sort-Object -Property LastWriteTime, Name -Descending)
     }
-    
-    # Convert to names and exclude any files already identified as Android Studio
-    foreach ($file in $allFiles) {
-        $fileName = $file.Name
-        $isAndroidStudio = $false
-        
-        # Double-check: exclude if it's in the Android Studio list
-        foreach ($studioFile in $allAndroidStudioFiles) {
-            if ($fileName -eq $studioFile) {
-                $isAndroidStudio = $true
-                break
-            }
-        }
-        
-        if (-not $isAndroidStudio) {
-            $allAndroidSdkFiles += $fileName
-        }
+    else {
+        $androidSdkCandidates = @($androidSdkCandidates | Sort-Object Name)
     }
-    
-    # Remove duplicates
-    $allAndroidSdkFiles = $allAndroidSdkFiles | Select-Object -Unique
-    
-    if ($allAndroidSdkFiles.Count -gt 1) {
+
+    if ($androidSdkCandidates.Count -gt 1) {
         Write-Log "`u{26A0} Multiple Android SDK archives found:" "Yellow"
-        foreach ($file in $allAndroidSdkFiles) {
-            Write-Log "`u{2022} $file" "Yellow"
+        foreach ($file in $androidSdkCandidates) {
+            Write-Log "`u{2022} $($file.Name)" "Yellow"
         }
-        Write-Log "`u{26A0} Using the first one: $($allAndroidSdkFiles[0])" "Yellow"
-        Write-Log "`u{26A0} To use a different version, rename or move other Android SDK archives" "Yellow"
+        Write-Log "`u{26A0} Using the first one by strategy ($ArchiveStrategy): $($androidSdkCandidates[0].Name)" "Yellow"
     }
-    
-    if ($allAndroidSdkFiles.Count -gt 0) {
-        $androidSdkArchive = Join-Path $scriptPath $allAndroidSdkFiles[0]
-        Write-Log "`u{2714} Selected Android SDK archive: $($allAndroidSdkFiles[0])" "Green"
-        Write-Log "`u{2714} Android SDK will be extracted to: C:\Users\$env:USERNAME\AppData\Android" "Green"
+
+    if ($androidSdkCandidates.Count -gt 0) {
+        $androidSdkArchive = $androidSdkCandidates[0].FullName
+        Write-Log "`u{2714} Selected Android SDK archive: $($androidSdkCandidates[0].Name)" "Green"
+        Write-Log "`u{2714} Android SDK target path: $AndroidSdkRoot" "Green"
     }
     else {
         Write-Log "`u{26A0} No Android SDK archive found (excluding Android Studio files)" "Yellow"
-        Write-Log "`u{26A0} Looking for files starting with 'android' (but not 'android-studio') or 'sdk'" "Yellow"
-    }
-    
-    # Look for Gradle archive with any name starting with ".gradle" and any extension
-    $gradlePatterns = @(".gradle*.rar", ".gradle*.zip", ".gradle*.7z", ".gradle*.tar.gz")
-    $allGradleFiles = @()
-    
-    foreach ($pattern in $gradlePatterns) {
-        $found = Get-ChildItem -Path $scriptPath -Name $pattern -ErrorAction SilentlyContinue
-        if ($found) {
-            $allGradleFiles += $found
-        }
-    }
-    
-    if ($allGradleFiles.Count -gt 1) {
-        Write-Log "`u{26A0} Multiple Gradle archives found:" "Yellow"
-        foreach ($file in $allGradleFiles) {
-            Write-Log "`u{2022} $file" "Yellow"
-        }
-        Write-Log "`u{26A0} Using the first one: $($allGradleFiles[0])" "Yellow"
-        Write-Log "`u{26A0} To use a different version, rename or move other Gradle archives" "Yellow"
-    }
-    
-    if ($allGradleFiles.Count -gt 0) {
-        $gradleArchive = Join-Path $scriptPath $allGradleFiles[0]
-        Write-Log "`u{2714} Selected Gradle archive: $($allGradleFiles[0])" "Green"
     }
 
-    # Add a check for required files
+    # Gradle archive candidates
+    $gradlePatterns = @(".gradle*.rar", ".gradle*.zip", ".gradle*.7z", ".gradle*.tar.gz")
+    $gradleCandidates = @(Get-ArchiveCandidates -BasePath $scriptPath -Patterns $gradlePatterns -Strategy $ArchiveStrategy)
+
+    if ($gradleCandidates.Count -gt 1) {
+        Write-Log "`u{26A0} Multiple Gradle archives found:" "Yellow"
+        foreach ($file in $gradleCandidates) {
+            Write-Log "`u{2022} $($file.Name)" "Yellow"
+        }
+        Write-Log "`u{26A0} Using the first one by strategy ($ArchiveStrategy): $($gradleCandidates[0].Name)" "Yellow"
+    }
+
+    if ($gradleCandidates.Count -gt 0) {
+        $gradleArchive = $gradleCandidates[0].FullName
+        Write-Log "`u{2714} Selected Gradle archive: $($gradleCandidates[0].Name)" "Green"
+    }
+
+    # Required files
     if (-not $flutterArchive) {
         Write-Log "`u{274C} No Flutter archive found. Looking for files starting with 'flutter' (rar, zip, 7z, tar.gz)" "Red" -IsError
         throw
     }
-    
-    # Android Studio and SDK checks
+
     if (-not $androidStudioArchive) {
-        Write-Log "`u{26A0} No Android Studio archive found. Android Studio installation will be skipped." "Yellow"
-        Write-Log "`u{26A0} You can manually install Android Studio later from: https://developer.android.com/studio" "Yellow"
-    }
-    
-    if (-not $androidSdkArchive) {
-        Write-Log "`u{26A0} No Android SDK archive found. Android SDK installation will be skipped." "Yellow"
-        Write-Log "`u{26A0} Android SDK will be downloaded automatically when needed." "Yellow"
-    }
-    
-    # Gradle archive is optional
-    if (-not $gradleArchive) {
-        Write-Log "`u{26A0} No Gradle archive found. Gradle dependencies will be downloaded automatically on first Flutter build." "Yellow"
-        Write-Log "`u{26A0} This may take longer on first run but is perfectly normal." "Yellow"
+        Write-Log "`u{26A0} No Android Studio file found. Android Studio installation will be skipped." "Yellow"
     }
 
-    # Find extraction tool based on archive type
-    $extractionTool = $null
-    $extractionCommand = $null
-    $archiveExtension = [System.IO.Path]::GetExtension($flutterArchive).ToLower()
-    
-    switch ($archiveExtension) {
-        ".rar" {
-            # Find WinRAR
-            $winrar = (Get-Command "rar.exe" -ErrorAction SilentlyContinue).Source
-            if (-not $winrar) {
-                $possiblePaths = @(
-                    "C:\Program Files\WinRAR\rar.exe",
-                    "C:\Program Files (x86)\WinRAR\rar.exe"
-                )
-                foreach ($path in $possiblePaths) {
-                    if (Test-Path $path) {
-                        $winrar = $path
-                        break
-                    }
-                }
-            }
-            if ($winrar) {
-                $extractionTool = $winrar
-                $extractionCommand = "x -y"
-                Write-Log "`u{2714} WinRAR found at: $winrar" "Green"
-            }
+    if ($Mode -eq "Offline") {
+        if (-not $androidSdkArchive) {
+            Write-Log "`u{26A0} Offline mode: no Android SDK archive found. Android SDK extraction will be skipped." "Yellow"
         }
-        ".zip" {
-            # Use PowerShell built-in Expand-Archive
-            $extractionTool = "PowerShell"
-            $extractionCommand = "Expand-Archive"
-            Write-Log "`u{2714} Using PowerShell built-in ZIP extraction" "Green"
+
+        if (-not $gradleArchive) {
+            Write-Log "`u{26A0} Offline mode: no Gradle archive found. Gradle dependencies may download during first build." "Yellow"
         }
-        ".7z" {
-            # Find 7-Zip
-            $sevenzip = (Get-Command "7z.exe" -ErrorAction SilentlyContinue).Source
-            if (-not $sevenzip) {
-                $possiblePaths = @(
-                    "C:\Program Files\7-Zip\7z.exe",
-                    "C:\Program Files (x86)\7-Zip\7z.exe"
-                )
-                foreach ($path in $possiblePaths) {
-                    if (Test-Path $path) {
-                        $sevenzip = $path
-                        break
-                    }
-                }
-            }
-            if ($sevenzip) {
-                $extractionTool = $sevenzip
-                $extractionCommand = "x -y"
-                Write-Log "`u{2714} 7-Zip found at: $sevenzip" "Green"
-            }
-        }
-        ".gz" {
-            # For tar.gz files, try to find tar or 7-Zip
-            $tar = (Get-Command "tar.exe" -ErrorAction SilentlyContinue).Source
-            if ($tar) {
-                $extractionTool = $tar
-                $extractionCommand = "-xzf"
-                Write-Log "`u{2714} tar found at: $tar" "Green"
-            }
-            else {
-                # Try 7-Zip as fallback
-                $sevenzip = (Get-Command "7z.exe" -ErrorAction SilentlyContinue).Source
-                if (-not $sevenzip) {
-                    $possiblePaths = @(
-                        "C:\Program Files\7-Zip\7z.exe",
-                        "C:\Program Files (x86)\7-Zip\7z.exe"
-                    )
-                    foreach ($path in $possiblePaths) {
-                        if (Test-Path $path) {
-                            $sevenzip = $path
-                            break
-                        }
-                    }
-                }
-                if ($sevenzip) {
-                    $extractionTool = $sevenzip
-                    $extractionCommand = "x -y"
-                    Write-Log "`u{2714} 7-Zip found at: $sevenzip (for tar.gz)" "Green"
-                }
-            }
+    }
+    else {
+        Write-Log "`u{26A0} Official mode: Android SDK extraction from archive is skipped. Use Android Studio SDK Manager." "Yellow"
+        if ($gradleArchive) {
+            Write-Log "`u{26A0} Official mode: Gradle archive provided but will be ignored." "Yellow"
         }
     }
 
-    # Add a check for extraction tool installation
-    if (-not $extractionTool) {
-        Write-Log "`u{274C} No suitable extraction tool found for $archiveExtension files. Please install WinRAR, 7-Zip, or ensure tar is available." "Red" -IsError
+    # Determine Flutter extraction tool
+    $flutterToolInfo = Get-ExtractionTool -ArchivePath $flutterArchive
+    if (-not $flutterToolInfo -or -not $flutterToolInfo.Type) {
+        Write-Log "`u{274C} No suitable extraction tool found for $flutterArchive. Please install WinRAR, 7-Zip, or ensure tar is available." "Red" -IsError
         throw
     }
 
-    # Extraction paths
-    $flutterDest = "C:\dev"
-    $gradleDest = "C:\Users\$env:USERNAME"
-    $androidStudioDest = "C:\Program Files\Android"
-    $androidSdkDest = "C:\Users\$env:USERNAME\AppData\Android\Sdk"
+    if ($flutterToolInfo.Type -eq "PowerShellZip") {
+        Write-Log "`u{2714} Using PowerShell built-in ZIP extraction" "Green"
+    }
+    else {
+        Write-Log "`u{2714} Using extraction tool: $($flutterToolInfo.Tool)" "Green"
+    }
 
-    # Add a check for write permissions in destination directories
-    $directories = @($flutterDest, $gradleDest, $androidStudioDest, $androidSdkDest)
-    
-    foreach ($dir in $directories) {
+    # Extraction paths (official-friendly defaults)
+    $flutterDest = $FlutterRoot
+    $gradleDest = $env:USERPROFILE
+    $androidStudioDest = "C:\Program Files\Android"
+    $androidSdkDest = $AndroidSdkRoot
+
+    Write-Log "Flutter destination: $flutterDest" "Cyan"
+    Write-Log "Android SDK destination: $androidSdkDest" "Cyan"
+
+    # Ensure required destination directories exist
+    $directories = @($flutterDest, $gradleDest)
+    if ($androidStudioArchive) {
+        $directories += $androidStudioDest
+    }
+    if ($Mode -eq "Offline" -and $androidSdkArchive) {
+        $directories += $androidSdkDest
+    }
+
+    foreach ($dir in ($directories | Select-Object -Unique)) {
         if (-not (Test-Path $dir)) {
             try {
                 New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -521,22 +548,23 @@ try {
         }
     }
 
-    # Extract flutter
+    # Extract Flutter
     Write-Log "Extracting Flutter archive..." "Cyan"
-    $flutterSuccess = Extract-Archive -ArchivePath $flutterArchive -DestinationPath $flutterDest -ExtractionTool $extractionTool -ExtractionCommand $extractionCommand
-    
+    $flutterSuccess = Extract-Archive -ArchivePath $flutterArchive -DestinationPath $flutterDest -ToolInfo $flutterToolInfo
+
     if (-not $flutterSuccess) {
         Write-Log "`u{274C} Failed to extract Flutter archive" "Red" -IsError
         throw
     }
-    
+
     Write-Log "`u{2714} Flutter extracted successfully" "Green"
 
     # Install/Extract Android Studio (if available)
+    $androidStudioSuccess = $false
     if ($androidStudioArchive) {
         Write-Log "Processing Android Studio..." "Cyan"
         $androidStudioSuccess = Install-AndroidStudio -InstallerPath $androidStudioArchive -InstallPath $androidStudioDest
-        
+
         if ($androidStudioSuccess) {
             Write-Log "`u{2714} Android Studio processed successfully" "Green"
         }
@@ -545,41 +573,29 @@ try {
         }
     }
 
-    # Extract Android SDK (if available)
+    # Extract Android SDK only in Offline mode
     $androidSdkSuccess = $false
-    if ($androidSdkArchive) {
+    if ($Mode -eq "Offline" -and $androidSdkArchive) {
         Write-Log "Extracting Android SDK to: $androidSdkDest" "Cyan"
         $androidSdkSuccess = Extract-Archive -ArchivePath $androidSdkArchive -DestinationPath $androidSdkDest
-        
+
         if ($androidSdkSuccess) {
             Write-Log "`u{2714} Android SDK extracted successfully to: $androidSdkDest" "Green"
-            
-            # Verify extraction and find actual SDK path
-            $possibleSdkPaths = @(
-                (Join-Path $androidSdkDest "Sdk"),
-                (Join-Path $androidSdkDest "sdk"),
-                $androidSdkDest
-            )
-            
-            $actualSdkPath = $null
-            foreach ($path in $possibleSdkPaths) {
-                if (Test-Path $path) {
-                    $actualSdkPath = $path
-                    Write-Log "`u{2714} Found Android SDK at: $actualSdkPath" "Green"
-                    break
-                }
-            }
         }
         else {
             Write-Log "`u{26A0} Android SDK extraction encountered issues, but continuing..." "Yellow"
         }
     }
+    elseif ($Mode -eq "Official") {
+        Write-Log "`u{26A0} Official mode: skipping Android SDK archive extraction." "Yellow"
+    }
 
-    # Extract gradle (only if archive exists)
-    if ($gradleArchive) {
+    # Extract Gradle cache only in Offline mode
+    $gradleSuccess = $false
+    if ($Mode -eq "Offline" -and $gradleArchive) {
         Write-Log "Extracting Gradle archive..." "Cyan"
         $gradleSuccess = Extract-Archive -ArchivePath $gradleArchive -DestinationPath $gradleDest
-        
+
         if ($gradleSuccess) {
             Write-Log "`u{2714} Gradle dependencies extracted successfully" "Green"
         }
@@ -587,37 +603,37 @@ try {
             Write-Log "`u{26A0} Gradle extraction encountered issues, but continuing..." "Yellow"
         }
     }
-    else {
-        Write-Log "`u{26A0} Skipping Gradle extraction - will be downloaded automatically" "Yellow"
+    elseif ($Mode -eq "Offline") {
+        Write-Log "`u{26A0} Skipping Gradle extraction - dependencies may download automatically" "Yellow"
     }
 
     # Update PATH and Environment Variables
     Write-Log "Updating environment variables..." "Cyan"
-    
-    # Add Flutter to PATH
-    $flutterBin = Join-Path $flutterDest "flutter\bin"
-    $currentPath = [Environment]::GetEnvironmentVariable("Path", "User")
 
-    if ($currentPath -notlike "*$flutterBin*") {
-        $newPath = "$currentPath;$flutterBin"
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-        Write-Log "`u{2714} Added $flutterBin to PATH" "Green"
+    $envScope = $PathScope
+
+    # Add Flutter to PATH safely
+    $flutterBin = Join-Path $flutterDest "flutter\bin"
+    $addedFlutterPaths = @(Add-PathEntries -Entries @($flutterBin) -Scope $envScope)
+    if ($addedFlutterPaths.Count -gt 0) {
+        foreach ($path in $addedFlutterPaths) {
+            Write-Log "`u{2714} Added $path to PATH ($envScope scope)" "Green"
+        }
     }
     else {
-        Write-Log "`u{2714} flutter/bin already exists in PATH" "Yellow"
+        Write-Log "`u{2714} flutter/bin already exists in PATH or was not found" "Yellow"
     }
-    
-    # Set ANDROID_HOME environment variable (if Android SDK was extracted)
+
+    # Determine Android SDK home path
     $androidHome = $null
-    if ($androidSdkArchive -and $androidSdkSuccess) {
-        # Try to find the actual SDK path
-        $possibleSdkPaths = @(
-            (Join-Path $androidSdkDest "Sdk"),
-            (Join-Path $androidSdkDest "sdk"),
-            (Join-Path $androidSdkDest "android-sdk"),
-            $androidSdkDest
-        )
-        
+    $possibleSdkPaths = @(
+        $androidSdkDest,
+        (Join-Path $androidSdkDest "Sdk"),
+        (Join-Path $androidSdkDest "sdk"),
+        (Join-Path $androidSdkDest "android-sdk")
+    ) | Select-Object -Unique
+
+    if (($Mode -eq "Offline" -and $androidSdkSuccess) -or ($Mode -eq "Official" -and (Test-Path $androidSdkDest))) {
         foreach ($path in $possibleSdkPaths) {
             if (Test-Path $path) {
                 $androidHome = $path
@@ -625,86 +641,92 @@ try {
                 break
             }
         }
-        
-        # If no specific SDK folder found, use the destination directory
-        if (-not $androidHome) {
-            $androidHome = $androidSdkDest
-            Write-Log "`u{26A0} Using Android SDK destination directory: $androidHome" "Yellow"
-        }
-        
-        $currentAndroidHome = [Environment]::GetEnvironmentVariable("ANDROID_HOME", "User")
-        
-        if ($currentAndroidHome -ne $androidHome) {
-            [Environment]::SetEnvironmentVariable('ANDROID_HOME', $androidHome, 'User')
-            Write-Log "`u{2714} Set ANDROID_HOME to: $androidHome" "Green"
-            
-            # Also add Android SDK tools to PATH
-            $androidSdkTools = @(
-                (Join-Path $androidHome "tools"),
-                (Join-Path $androidHome "tools\bin"),
-                (Join-Path $androidHome "platform-tools"),
-                (Join-Path $androidHome "build-tools")
-            )
-            
-            $pathUpdated = $false
-            $currentPath = [Environment]::GetEnvironmentVariable("Path", "User")
-            foreach ($toolPath in $androidSdkTools) {
-                if ((Test-Path $toolPath) -and ($currentPath -notlike "*$toolPath*")) {
-                    $currentPath = "$currentPath;$toolPath"
-                    $pathUpdated = $true
-                    Write-Log "`u{2714} Added $toolPath to PATH" "Green"
-                }
-            }
-            
-            if ($pathUpdated) {
-                [Environment]::SetEnvironmentVariable('Path', $currentPath, 'User')
-            }
-        }
-        else {
-            Write-Log "`u{2714} ANDROID_HOME already set correctly to: $androidHome" "Yellow"
-        }
+    }
+    elseif ($Mode -eq "Official") {
+        Write-Log "`u{26A0} Android SDK not found yet at default path: $androidSdkDest" "Yellow"
+        Write-Log "`u{26A0} Install SDK components from Android Studio SDK Manager, then rerun this script if needed." "Yellow"
     }
     elseif ($androidSdkArchive) {
         Write-Log "`u{26A0} Android SDK extraction failed, ANDROID_HOME not set" "Yellow"
     }
     else {
         Write-Log "`u{26A0} No Android SDK archive found, ANDROID_HOME not set" "Yellow"
-        Write-Log "`u{26A0} You can set it manually later: ANDROID_HOME = C:\Users\$env:USERNAME\AppData\Android\Sdk" "Yellow"
+    }
+
+    if ($androidHome) {
+        $currentAndroidHome = [Environment]::GetEnvironmentVariable("ANDROID_HOME", $envScope)
+
+        if ($currentAndroidHome -ne $androidHome) {
+            [Environment]::SetEnvironmentVariable("ANDROID_HOME", $androidHome, $envScope)
+            Write-Log "`u{2714} Set ANDROID_HOME to: $androidHome ($envScope scope)" "Green"
+        }
+        else {
+            Write-Log "`u{2714} ANDROID_HOME already set correctly to: $androidHome" "Yellow"
+        }
+
+        # Add modern and legacy Android SDK paths
+        $androidSdkTools = @(
+            (Join-Path $androidHome "platform-tools"),
+            (Join-Path $androidHome "cmdline-tools\latest\bin"),
+            (Join-Path $androidHome "emulator"),
+            (Join-Path $androidHome "tools"),
+            (Join-Path $androidHome "tools\bin")
+        )
+
+        $addedAndroidPaths = @(Add-PathEntries -Entries $androidSdkTools -Scope $envScope)
+        if ($addedAndroidPaths.Count -gt 0) {
+            foreach ($path in $addedAndroidPaths) {
+                Write-Log "`u{2714} Added $path to PATH ($envScope scope)" "Green"
+            }
+        }
+        else {
+            Write-Log "`u{2714} No new Android SDK paths added to PATH" "Yellow"
+        }
     }
 
     Write-Log "Setup completed successfully!" "Green"
     Write-Log "Summary of installations:" "Cyan"
+    Write-Log "`u{2022} Mode: $Mode" "White"
+    Write-Log "`u{2022} PATH scope: $envScope" "White"
     Write-Log "`u{2022} Flutter: Installed to $flutterDest" "White"
-    
+
     if ($androidStudioArchive -and $androidStudioSuccess) {
         Write-Log "`u{2022} Android Studio: Installed to $androidStudioDest" "White"
     }
     else {
-        Write-Log "`u{2022} Android Studio: Not installed (archive not found or installation failed)" "Yellow"
+        Write-Log "`u{2022} Android Studio: Not installed (file not found or installation failed)" "Yellow"
     }
-    
-    if ($androidSdkArchive -and $androidSdkSuccess) {
-        Write-Log "`u{2022} Android SDK: Installed to $androidSdkDest" "White"
-        Write-Log "`u{2022} ANDROID_HOME: Set to $(if ($androidHome) { $androidHome } else { 'Not set' })" "White"
+
+    if ($androidHome) {
+        Write-Log "`u{2022} Android SDK: Detected at $androidHome" "White"
+        Write-Log "`u{2022} ANDROID_HOME: Set to $androidHome" "White"
+    }
+    elseif ($Mode -eq "Official") {
+        Write-Log "`u{2022} Android SDK: Managed by Android Studio SDK Manager (not extracted by script in Official mode)" "Yellow"
     }
     else {
         Write-Log "`u{2022} Android SDK: Not installed (archive not found or extraction failed)" "Yellow"
     }
-    
-    if ($gradleArchive -and $gradleSuccess) {
+
+    if ($Mode -eq "Offline" -and $gradleArchive -and $gradleSuccess) {
         Write-Log "`u{2022} Gradle: Extracted to $gradleDest" "White"
     }
-    else {
+    elseif ($Mode -eq "Offline") {
         Write-Log "`u{2022} Gradle: Will be downloaded automatically when needed" "Yellow"
     }
-    
+
     Write-Log "`nIMPORTANT: Restart PowerShell or your PC to apply environment variable changes." "Yellow"
-    
-    if ($androidStudioArchive -and $androidStudioSuccess) {
-        Write-Log "`nNext steps:" "Cyan"
-        Write-Log "`u{2022} Launch Android Studio from: $androidStudioDest" "White"
-        Write-Log "`u{2022} Complete the Android Studio setup wizard" "White"
-        Write-Log "`u{2022} Install Android SDK components through Android Studio" "White"
+    Write-Log "Run verification commands:" "Cyan"
+    Write-Log "`u{2022} flutter --version" "White"
+    Write-Log "`u{2022} dart --version" "White"
+    Write-Log "`u{2022} flutter doctor" "White"
+    Write-Log "`u{2022} flutter doctor --android-licenses" "White"
+
+    if ($Mode -eq "Official") {
+        Write-Log "`nOfficial mode next steps:" "Cyan"
+        Write-Log "`u{2022} Open Android Studio" "White"
+        Write-Log "`u{2022} Install Android SDK components from SDK Manager" "White"
+        Write-Log "`u{2022} Accept licenses with: flutter doctor --android-licenses" "White"
     }
 }
 catch {
@@ -713,11 +735,16 @@ catch {
 finally {
     "========== Script finished ==========" | Add-Content -Path $logFile -Encoding utf8
 
-    if (-not $global:HasError) {
-        # Delete log file if everything went fine
+    if (-not $global:HasError -and -not $KeepLog) {
+        # Delete log file if everything went fine and KeepLog was not requested
         Remove-Item $logFile -Force
         Write-Host "`u{1F5D1} Log file deleted (no errors)." -ForegroundColor Cyan
-        
+    }
+    else {
+        Write-Host "`u{1F4C4} Log file kept at: $logFile" -ForegroundColor Yellow
+    }
+
+    if (-not $global:HasError) {
         # Professional welcome message
         Write-Host "`n" -ForegroundColor Cyan
         Write-Host "🎉 Flutter Development Environment Setup Complete! 🎉" -ForegroundColor Magenta
@@ -728,10 +755,4 @@ finally {
         Write-Host "`n💡 Happy coding and welcome to the Flutter community!" -ForegroundColor Green
         Write-Host "`n" -ForegroundColor Cyan
     }
-    else {
-        Write-Host "`u{1F4C4} Log file kept at: $logFile" -ForegroundColor Yellow
-    }
 }
-
-Write-Host "Press Enter to exit..." -ForegroundColor Cyan
-Read-Host
