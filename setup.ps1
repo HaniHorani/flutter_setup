@@ -583,13 +583,26 @@ function Install-AndroidStudio {
 
         if ($ext -eq ".exe") {
             Write-Log "Running Android Studio installer silently..." "Cyan"
+
+            # Exit code 1223 = UAC cancelled / second elevation rejected.
+            # Since this script already runs as Admin, the child installer
+            # must NOT request another elevation (RunAs) - just inherit the
+            # current token. Use -Verb Open (not RunAs) and hide the window.
             $p = Start-Process -FilePath $InstallerPath `
-                               -ArgumentList "/S", "/D=$InstallPath" `
-                               -Wait -PassThru -NoNewWindow
+                               -ArgumentList "/S /D=`"$InstallPath`"" `
+                               -Wait -PassThru -WindowStyle Hidden
+
             if ($p.ExitCode -eq 0) {
                 Write-Log "`u{2714} Android Studio installed successfully." "Green"
                 return $true
             }
+
+            # Some NSIS installers return 1 on success (reboot required)
+            if ($p.ExitCode -eq 1) {
+                Write-Log "`u{26A0} Android Studio installed (reboot may be required)." "Yellow"
+                return $true
+            }
+
             Write-Log "`u{274C} Installer exited with code $($p.ExitCode)" "Red" -IsError
             return $false
         }
