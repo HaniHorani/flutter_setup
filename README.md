@@ -10,11 +10,14 @@ This README is aligned with the current behavior of [setup.ps1](setup.ps1) and [
 - PATH scope: User
 - Flutter root: `%USERPROFILE%\develop`
 - Android SDK root: `%LOCALAPPDATA%\Android\Sdk`
+- Archive extraction policy: WinRAR-only
+- Extraction mode: Parallel
+- Max parallel extractions: 3
 
 `run.bat` currently runs:
 
 ```bat
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" -Mode Offline
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" -Mode Offline -ExtractionMode Parallel -MaxParallelExtractions 3
 ```
 
 ## Prerequisites / المتطلبات الأساسية
@@ -22,11 +25,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" -Mode Offli
 - Windows 10/11
 - PowerShell 5.0+
 - Administrator privileges
-- At least one extraction tool as needed by your archives:
-  - WinRAR for `.rar`
-  - 7-Zip for `.7z` and fallback for `.tar.gz`
-  - `tar.exe` for `.tar.gz` (preferred when available)
-  - PowerShell built-in extractor for `.zip`
+- WinRAR installed, OR WinRAR installer available in project folder:
+   - installer name pattern: `winrar*.exe` or `wrar*.exe`
+   - if `rar.exe` is not found, script attempts silent WinRAR install automatically
 
 ## Required And Optional Files / الملفات المطلوبة والاختيارية
 
@@ -38,6 +39,7 @@ Place files in the same folder as [setup.ps1](setup.ps1).
 | Android Studio | `android-studio*` | `.exe`, `.rar`, `.zip`, `.7z` | No | `.exe` installs silently, archives are extracted |
 | Android SDK | `android*` or `sdk*` | `.rar`, `.zip`, `.7z` | No | Used only in `Offline` mode |
 | Gradle cache | `.gradle*` | `.rar`, `.zip`, `.7z`, `.tar.gz` | No | Used only in `Offline` mode |
+| WinRAR installer | `winrar*` or `wrar*` | `.exe` | Conditional | Needed only if WinRAR is not already installed |
 
 ## How File Selection Works / آلية اختيار الملفات عند تعدد النسخ
 
@@ -47,6 +49,8 @@ If multiple archives match the same component:
 - `Latest`: picks the newest file by modification time
 
 The script logs all detected candidates and the selected file.
+
+For WinRAR installer files, the script also picks one installer by the same deterministic strategy and runs it only when `rar.exe` is missing.
 
 ## Modes / أوضاع التشغيل
 
@@ -103,6 +107,8 @@ Scope is controlled by `-PathScope`:
 | Parameter | Values | Default | Description |
 | --- | --- | --- | --- |
 | `-Mode` | `Official`, `Offline` | `Offline` | Android setup behavior |
+| `-ExtractionMode` | `Parallel`, `Sequential` | `Parallel` | Runs Offline archive extraction concurrently when safe |
+| `-MaxParallelExtractions` | `1..4` | `3` | Max concurrent archive extraction processes |
 | `-ArchiveStrategy` | `Latest`, `Alphabetical` | `Alphabetical` | Archive selection strategy |
 | `-PathScope` | `User`, `Machine` | `User` | Scope for PATH and ANDROID_HOME |
 | `-FlutterRoot` | path | `%USERPROFILE%\develop` | Flutter extraction root |
@@ -122,6 +128,12 @@ Offline with latest archive selection and kept log:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File ".\setup.ps1" -Mode Offline -ArchiveStrategy Latest -PathScope User -KeepLog
+```
+
+Offline with explicit sequential extraction mode:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\setup.ps1" -Mode Offline -ExtractionMode Sequential
 ```
 
 Official mode with machine-level PATH:
@@ -163,7 +175,11 @@ flutter doctor --android-licenses
 
 4. If archive extraction fails:
    - Check `setup_log.txt`
-   - Verify archive integrity and tool availability
+   - Verify archive integrity and WinRAR installation/installer availability
+
+5. If WinRAR installation is required but skipped:
+   - Ensure a local installer exists next to `setup.ps1`
+   - Supported names: `winrar*.exe` or `wrar*.exe`
 
 ## Important Notes / ملاحظات مهمة
 

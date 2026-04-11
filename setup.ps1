@@ -2,6 +2,12 @@ param(
     [ValidateSet("Official", "Offline")]
     [string]$Mode = "Offline",
 
+    [ValidateSet("Parallel", "Sequential")]
+    [string]$ExtractionMode = "Parallel",
+
+    [ValidateRange(1, 4)]
+    [int]$MaxParallelExtractions = 3,
+
     [ValidateSet("Latest", "Alphabetical")]
     [string]$ArchiveStrategy = "Alphabetical",
 
@@ -85,6 +91,73 @@ function Find-ToolInPaths {
     return $null
 }
 
+function Get-WinRARPath {
+    # Prefer WinRAR.exe because it can extract ZIP/7z/tar.gz reliably.
+    $winrarGui = Find-ToolInPaths -CommandName "WinRAR.exe" -FallbackPaths @(
+        "C:\Program Files\WinRAR\WinRAR.exe",
+        "C:\Program Files (x86)\WinRAR\WinRAR.exe"
+    )
+
+    if ($winrarGui) {
+        return $winrarGui
+    }
+
+    # Fallback to rar.exe when WinRAR.exe is unavailable.
+    return Find-ToolInPaths -CommandName "rar.exe" -FallbackPaths @(
+        "C:\Program Files\WinRAR\rar.exe",
+        "C:\Program Files (x86)\WinRAR\rar.exe"
+    )
+}
+
+function Get-WinRARInstaller {
+    param([string]$BasePath)
+
+    $installerPatterns = @("winrar*.exe", "wrar*.exe")
+    $candidates = foreach ($pattern in $installerPatterns) {
+        Get-ChildItem -Path $BasePath -File -Filter $pattern -ErrorAction SilentlyContinue
+    }
+
+    if (-not $candidates) {
+        return $null
+    }
+
+    $unique = @($candidates | Sort-Object FullName -Unique | Sort-Object Name)
+    return $unique[0].FullName
+}
+
+function Ensure-WinRAR {
+    param([string]$BasePath)
+
+    $winrarPath = Get-WinRARPath
+    if ($winrarPath) {
+        Write-Log "`u{2714} WinRAR already installed: $winrarPath" "Green"
+        return $winrarPath
+    }
+
+    $installerPath = Get-WinRARInstaller -BasePath $BasePath
+    if (-not $installerPath) {
+        Write-Log "`u{274C} WinRAR is not installed and no installer was found in script directory." "Red" -IsError
+        Write-Log "`u{274C} Please place a WinRAR installer (winrar*.exe or wrar*.exe) next to setup.ps1 and rerun." "Red" -IsError
+        throw
+    }
+
+    Write-Log "WinRAR not found. Installing silently from: $installerPath" "Cyan"
+    $process = Start-Process -FilePath $installerPath -ArgumentList "/S" -Wait -PassThru -NoNewWindow
+
+    if ($process.ExitCode -ne 0) {
+        Write-Log "`u{26A0} WinRAR installer returned exit code: $($process.ExitCode). Verifying installation path..." "Yellow"
+    }
+
+    $winrarPath = Get-WinRARPath
+    if (-not $winrarPath) {
+        Write-Log "`u{274C} WinRAR installation could not be verified. Extraction is WinRAR-only in this script." "Red" -IsError
+        throw
+    }
+
+    Write-Log "`u{2714} WinRAR installed successfully: $winrarPath" "Green"
+    return $winrarPath
+}
+
 # Return extraction strategy for a specific archive path
 function Get-ExtractionTool {
     param([string]$ArchivePath)
@@ -96,50 +169,16 @@ function Get-ExtractionTool {
         Type = $null
     }
 
-    switch ($extension) {
-        ".zip" {
-            $result.Tool = "PowerShell"
-            $result.Type = "PowerShellZip"
+    $supportedByScript = @(".zip", ".rar", ".7z", ".tar.gz")
+    if ($supportedByScript -contains $extension) {
+        $winrarPath = $global:WinRARPath
+        if (-not $winrarPath) {
+            $winrarPath = Get-WinRARPath
         }
-        ".rar" {
-            $winrar = Find-ToolInPaths -CommandName "rar.exe" -FallbackPaths @(
-                "C:\Program Files\WinRAR\rar.exe",
-                "C:\Program Files (x86)\WinRAR\rar.exe"
-            )
 
-            if ($winrar) {
-                $result.Tool = $winrar
-                $result.Type = "WinRAR"
-            }
-        }
-        ".7z" {
-            $sevenzip = Find-ToolInPaths -CommandName "7z.exe" -FallbackPaths @(
-                "C:\Program Files\7-Zip\7z.exe",
-                "C:\Program Files (x86)\7-Zip\7z.exe"
-            )
-
-            if ($sevenzip) {
-                $result.Tool = $sevenzip
-                $result.Type = "SevenZip"
-            }
-        }
-        ".tar.gz" {
-            $tar = Get-Command "tar.exe" -ErrorAction SilentlyContinue
-            if ($tar) {
-                $result.Tool = $tar.Source
-                $result.Type = "Tar"
-            }
-            else {
-                $sevenzip = Find-ToolInPaths -CommandName "7z.exe" -FallbackPaths @(
-                    "C:\Program Files\7-Zip\7z.exe",
-                    "C:\Program Files (x86)\7-Zip\7z.exe"
-                )
-
-                if ($sevenzip) {
-                    $result.Tool = $sevenzip
-                    $result.Type = "SevenZipTarGz"
-                }
-            }
+        if ($winrarPath) {
+            $result.Tool = $winrarPath
+            $result.Type = "WinRAR"
         }
     }
 
@@ -297,25 +336,62 @@ function Extract-Archive {
 
         switch ($ToolInfo.Type) {
             "PowerShellZip" {
-                Expand-Archive -Path $ArchivePath -DestinationPath $DestinationPath -Force
+                Expand-Archive -Path $ArchivePath -DestinationPath $DestinationPath -Force -ErrorAction Stop
             }
 
             "Tar" {
-                & $ToolInfo.Tool -xzf $ArchivePath -C $DestinationPath
+                & $ToolInfo.Tool -xzf $ArchivePath -C $DestinationPath | Out-Null
                 if ($LASTEXITCODE -ne 0) {
                     throw "tar failed with exit code $LASTEXITCODE"
                 }
             }
 
             "WinRAR" {
-                & $ToolInfo.Tool x -y $ArchivePath "$DestinationPath\"
-                if ($LASTEXITCODE -gt 1) {
-                    throw "WinRAR failed with exit code $LASTEXITCODE"
+                $winrarArgsPrefix = @()
+
+                if ($ToolInfo.Extension -eq ".tar.gz") {
+                    $tempDir = Join-Path $env:TEMP ("flutter_setup_winrar_" + [guid]::NewGuid().ToString())
+                    New-Item -ItemType Directory -Force -Path $tempDir | Out-Null
+
+                    try {
+                        # Step 1: extract the .gz layer to temp
+                        & $ToolInfo.Tool @winrarArgsPrefix x -y $ArchivePath "$tempDir\" | Out-Null
+                        if ($LASTEXITCODE -gt 1) {
+                            throw "WinRAR failed while extracting .gz layer. Exit code: $LASTEXITCODE"
+                        }
+
+                        # Step 2: if .tar payload exists, extract it to destination
+                        $tarFile = Get-ChildItem -Path $tempDir -File -Filter "*.tar" -ErrorAction SilentlyContinue | Select-Object -First 1
+                        if ($tarFile) {
+                            & $ToolInfo.Tool @winrarArgsPrefix x -y $tarFile.FullName "$DestinationPath\" | Out-Null
+                            if ($LASTEXITCODE -gt 1) {
+                                throw "WinRAR failed while extracting .tar payload. Exit code: $LASTEXITCODE"
+                            }
+                        }
+                        else {
+                            # Some WinRAR versions extract tar.gz directly; copy extracted items if present.
+                            $tempItems = Get-ChildItem -Path $tempDir -Force -ErrorAction SilentlyContinue
+                            foreach ($item in $tempItems) {
+                                Copy-Item -Path $item.FullName -Destination $DestinationPath -Recurse -Force
+                            }
+                        }
+                    }
+                    finally {
+                        if (Test-Path $tempDir) {
+                            Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+                        }
+                    }
+                }
+                else {
+                    & $ToolInfo.Tool @winrarArgsPrefix x -y $ArchivePath "$DestinationPath\" | Out-Null
+                    if ($LASTEXITCODE -gt 1) {
+                        throw "WinRAR failed with exit code $LASTEXITCODE"
+                    }
                 }
             }
 
             "SevenZip" {
-                & $ToolInfo.Tool x $ArchivePath "-o$DestinationPath" -y
+                & $ToolInfo.Tool x $ArchivePath "-o$DestinationPath" -y | Out-Null
                 if ($LASTEXITCODE -gt 1) {
                     throw "7-Zip failed with exit code $LASTEXITCODE"
                 }
@@ -327,7 +403,7 @@ function Extract-Archive {
 
                 try {
                     # Step 1: extract .gz layer to temp
-                    & $ToolInfo.Tool x $ArchivePath "-o$tempDir" -y
+                    & $ToolInfo.Tool x $ArchivePath "-o$tempDir" -y | Out-Null
                     if ($LASTEXITCODE -gt 1) {
                         throw "7-Zip failed while extracting .gz layer. Exit code: $LASTEXITCODE"
                     }
@@ -338,7 +414,7 @@ function Extract-Archive {
                         throw "Unable to find .tar payload after extracting $ArchivePath"
                     }
 
-                    & $ToolInfo.Tool x $tarFile.FullName "-o$DestinationPath" -y
+                    & $ToolInfo.Tool x $tarFile.FullName "-o$DestinationPath" -y | Out-Null
                     if ($LASTEXITCODE -gt 1) {
                         throw "7-Zip failed while extracting .tar payload. Exit code: $LASTEXITCODE"
                     }
@@ -364,6 +440,104 @@ function Extract-Archive {
     }
 }
 
+function Start-WinRARExtractionProcess {
+    param(
+        [string]$TaskName,
+        [string]$ArchivePath,
+        [string]$DestinationPath,
+        [hashtable]$ToolInfo
+    )
+
+    if (-not $ToolInfo -or $ToolInfo.Type -ne "WinRAR") {
+        return $null
+    }
+
+    if ($ToolInfo.Extension -eq ".tar.gz") {
+        # .tar.gz needs two extraction passes, keep it in sequential flow.
+        return $null
+    }
+
+    try {
+        New-Item -ItemType Directory -Force -Path $DestinationPath | Out-Null
+
+        $winrarArgs = @()
+        $winrarArgs += @("x", "-y", $ArchivePath, "$DestinationPath\")
+
+        # Keep extraction windows visible for the user during parallel runs.
+        $process = Start-Process -FilePath $ToolInfo.Tool -ArgumentList $winrarArgs -PassThru -WindowStyle Normal
+
+        return [PSCustomObject]@{
+            Name = $TaskName
+            ArchivePath = $ArchivePath
+            DestinationPath = $DestinationPath
+            Process = $process
+        }
+    }
+    catch {
+        Write-Log "`u{274C} Failed to start parallel extraction task '$TaskName': $($_.Exception.Message)" "Red" -IsError
+        return $null
+    }
+}
+
+function Test-ParallelExtractionEligibility {
+    param([hashtable]$ToolInfo)
+
+    if (-not $ToolInfo) {
+        return $false
+    }
+
+    if ($ToolInfo.Type -ne "WinRAR") {
+        return $false
+    }
+
+    if ($ToolInfo.Extension -eq ".tar.gz") {
+        # .tar.gz currently runs with a 2-step extraction flow.
+        return $false
+    }
+
+    return $true
+}
+
+function Wait-WinRARExtractionProcesses {
+    param([array]$Tasks)
+
+    if (-not $Tasks -or $Tasks.Count -eq 0) {
+        return @()
+    }
+
+    $total = $Tasks.Count
+    while ($true) {
+        $running = @($Tasks | Where-Object { -not $_.Process.HasExited })
+        $completed = $total - $running.Count
+
+        if ($running.Count -eq 0) {
+            break
+        }
+
+        $runningNames = ($running | ForEach-Object { $_.Name }) -join ", "
+        $percent = [int](($completed / $total) * 100)
+        Write-Progress -Id 1 -Activity "Parallel archive extraction" -Status "$completed/$total completed. Running: $runningNames" -PercentComplete $percent
+        Start-Sleep -Milliseconds 700
+    }
+
+    Write-Progress -Id 1 -Activity "Parallel archive extraction" -Completed
+
+    $results = @()
+    foreach ($task in $Tasks) {
+        $exitCode = $task.Process.ExitCode
+        $success = ($exitCode -le 1)
+        $results += [PSCustomObject]@{
+            Name = $task.Name
+            ArchivePath = $task.ArchivePath
+            DestinationPath = $task.DestinationPath
+            ExitCode = $exitCode
+            Success = $success
+        }
+    }
+
+    return $results
+}
+
 # Start log
 "========== Script started ==========" | Out-File -FilePath $logFile -Encoding utf8
 
@@ -381,6 +555,11 @@ try {
         throw
     }
 
+    # Ensure WinRAR is available (install from local installer if missing)
+    Write-Log "Checking WinRAR availability..." "Cyan"
+    $global:WinRARPath = Ensure-WinRAR -BasePath $scriptPath
+    Write-Log "`u{2714} Archive extraction policy: WinRAR-only" "Green"
+
     # Find archives (supports Flutter, Android Studio, and Android SDK)
     $flutterArchive = $null
     $gradleArchive = $null
@@ -388,6 +567,8 @@ try {
     $androidSdkArchive = $null
 
     Write-Log "Setup mode: $Mode" "Cyan"
+    Write-Log "Extraction mode: $ExtractionMode" "Cyan"
+    Write-Log "Max parallel extractions: $MaxParallelExtractions" "Cyan"
     Write-Log "Archive selection strategy: $ArchiveStrategy" "Cyan"
     Write-Log "PATH scope: $PathScope" "Cyan"
 
@@ -503,16 +684,11 @@ try {
     # Determine Flutter extraction tool
     $flutterToolInfo = Get-ExtractionTool -ArchivePath $flutterArchive
     if (-not $flutterToolInfo -or -not $flutterToolInfo.Type) {
-        Write-Log "`u{274C} No suitable extraction tool found for $flutterArchive. Please install WinRAR, 7-Zip, or ensure tar is available." "Red" -IsError
+        Write-Log "`u{274C} No suitable extraction tool found for $flutterArchive. This script requires WinRAR for archive extraction." "Red" -IsError
         throw
     }
 
-    if ($flutterToolInfo.Type -eq "PowerShellZip") {
-        Write-Log "`u{2714} Using PowerShell built-in ZIP extraction" "Green"
-    }
-    else {
-        Write-Log "`u{2714} Using extraction tool: $($flutterToolInfo.Tool)" "Green"
-    }
+    Write-Log "`u{2714} Using extraction tool: $($flutterToolInfo.Tool)" "Green"
 
     # Extraction paths (official-friendly defaults)
     $flutterDest = $FlutterRoot
@@ -548,21 +724,202 @@ try {
         }
     }
 
-    # Extract Flutter
-    Write-Log "Extracting Flutter archive..." "Cyan"
-    $flutterSuccess = Extract-Archive -ArchivePath $flutterArchive -DestinationPath $flutterDest -ToolInfo $flutterToolInfo
+    # Archive extraction phase
+    $flutterSuccess = $false
+    $androidSdkSuccess = $false
+    $gradleSuccess = $false
+
+    $parallelCandidates = @()
+    $sequentialFallbackTasks = @()
+
+    if ($Mode -eq "Offline" -and $ExtractionMode -eq "Parallel") {
+        Write-Log "[Stage 1/5] Preparing parallel extraction set..." "Cyan"
+
+        if (Test-ParallelExtractionEligibility -ToolInfo $flutterToolInfo) {
+            $parallelCandidates += [PSCustomObject]@{
+                Name = "Flutter"
+                ArchivePath = $flutterArchive
+                DestinationPath = $flutterDest
+                ToolInfo = $flutterToolInfo
+            }
+            Write-Log "Queued for parallel extraction: Flutter" "Cyan"
+        }
+        else {
+            $sequentialFallbackTasks += [PSCustomObject]@{
+                Name = "Flutter"
+                ArchivePath = $flutterArchive
+                DestinationPath = $flutterDest
+                ToolInfo = $flutterToolInfo
+            }
+        }
+
+        if ($androidSdkArchive) {
+            $sdkToolInfo = Get-ExtractionTool -ArchivePath $androidSdkArchive
+            if (Test-ParallelExtractionEligibility -ToolInfo $sdkToolInfo) {
+                $parallelCandidates += [PSCustomObject]@{
+                    Name = "Android SDK"
+                    ArchivePath = $androidSdkArchive
+                    DestinationPath = $androidSdkDest
+                    ToolInfo = $sdkToolInfo
+                }
+                Write-Log "Queued for parallel extraction: Android SDK" "Cyan"
+            }
+            else {
+                $sequentialFallbackTasks += [PSCustomObject]@{
+                    Name = "Android SDK"
+                    ArchivePath = $androidSdkArchive
+                    DestinationPath = $androidSdkDest
+                    ToolInfo = $sdkToolInfo
+                }
+            }
+        }
+
+        if ($gradleArchive) {
+            $gradleToolInfo = Get-ExtractionTool -ArchivePath $gradleArchive
+            if (Test-ParallelExtractionEligibility -ToolInfo $gradleToolInfo) {
+                $parallelCandidates += [PSCustomObject]@{
+                    Name = "Gradle Cache"
+                    ArchivePath = $gradleArchive
+                    DestinationPath = $gradleDest
+                    ToolInfo = $gradleToolInfo
+                }
+                Write-Log "Queued for parallel extraction: Gradle Cache" "Cyan"
+            }
+            else {
+                $sequentialFallbackTasks += [PSCustomObject]@{
+                    Name = "Gradle Cache"
+                    ArchivePath = $gradleArchive
+                    DestinationPath = $gradleDest
+                    ToolInfo = $gradleToolInfo
+                }
+            }
+        }
+        elseif ($Mode -eq "Offline") {
+            Write-Log "`u{26A0} Skipping Gradle extraction - dependencies may download automatically" "Yellow"
+        }
+    }
+    else {
+        Write-Log "[Stage 1/5] Running extraction in sequential mode..." "Cyan"
+
+        $sequentialFallbackTasks += [PSCustomObject]@{
+            Name = "Flutter"
+            ArchivePath = $flutterArchive
+            DestinationPath = $flutterDest
+            ToolInfo = $flutterToolInfo
+        }
+
+        if ($Mode -eq "Offline" -and $androidSdkArchive) {
+            $sdkToolInfo = Get-ExtractionTool -ArchivePath $androidSdkArchive
+            $sequentialFallbackTasks += [PSCustomObject]@{
+                Name = "Android SDK"
+                ArchivePath = $androidSdkArchive
+                DestinationPath = $androidSdkDest
+                ToolInfo = $sdkToolInfo
+            }
+        }
+        elseif ($Mode -eq "Official") {
+            Write-Log "`u{26A0} Official mode: skipping Android SDK archive extraction." "Yellow"
+        }
+
+        if ($Mode -eq "Offline" -and $gradleArchive) {
+            $gradleToolInfo = Get-ExtractionTool -ArchivePath $gradleArchive
+            $sequentialFallbackTasks += [PSCustomObject]@{
+                Name = "Gradle Cache"
+                ArchivePath = $gradleArchive
+                DestinationPath = $gradleDest
+                ToolInfo = $gradleToolInfo
+            }
+        }
+        elseif ($Mode -eq "Offline") {
+            Write-Log "`u{26A0} Skipping Gradle extraction - dependencies may download automatically" "Yellow"
+        }
+    }
+
+    if ($parallelCandidates.Count -gt 0) {
+        Write-Log "[Stage 2/5] Running parallel archive extraction tasks..." "Cyan"
+
+        $maxBatch = [Math]::Max(1, $MaxParallelExtractions)
+        for ($i = 0; $i -lt $parallelCandidates.Count; $i += $maxBatch) {
+            $batchDefinitions = @($parallelCandidates | Select-Object -Skip $i -First $maxBatch)
+            $runningBatch = @()
+
+            foreach ($definition in $batchDefinitions) {
+                $startedTask = Start-WinRARExtractionProcess -TaskName $definition.Name -ArchivePath $definition.ArchivePath -DestinationPath $definition.DestinationPath -ToolInfo $definition.ToolInfo
+                if ($startedTask) {
+                    $runningBatch += $startedTask
+                }
+                else {
+                    # If process start fails at runtime, fallback to sequential extraction.
+                    $sequentialFallbackTasks += $definition
+                    Write-Log "`u{26A0} Could not start parallel extraction for $($definition.Name); moved to sequential fallback." "Yellow"
+                }
+            }
+
+            $batchResults = Wait-WinRARExtractionProcesses -Tasks $runningBatch
+
+            foreach ($result in $batchResults) {
+                if ($result.Success) {
+                    Write-Log "`u{2714} Parallel extraction succeeded: $($result.Name)" "Green"
+                }
+                else {
+                    Write-Log "`u{26A0} Parallel extraction failed: $($result.Name) (exit code $($result.ExitCode))" "Yellow"
+                }
+
+                if ($result.Name -eq "Flutter") {
+                    $flutterSuccess = $result.Success
+                }
+                elseif ($result.Name -eq "Android SDK") {
+                    $androidSdkSuccess = $result.Success
+                }
+                elseif ($result.Name -eq "Gradle Cache") {
+                    $gradleSuccess = $result.Success
+                }
+            }
+        }
+    }
+
+    foreach ($task in $sequentialFallbackTasks) {
+        Write-Log "[Stage 3/5] Extracting $($task.Name) sequentially..." "Cyan"
+        $taskSuccess = Extract-Archive -ArchivePath $task.ArchivePath -DestinationPath $task.DestinationPath -ToolInfo $task.ToolInfo
+
+        if ($task.Name -eq "Flutter") {
+            $flutterSuccess = $taskSuccess
+            if ($taskSuccess) {
+                Write-Log "`u{2714} Flutter extracted successfully" "Green"
+            }
+            else {
+                Write-Log "`u{274C} Failed to extract Flutter archive" "Red" -IsError
+            }
+        }
+        elseif ($task.Name -eq "Android SDK") {
+            $androidSdkSuccess = $taskSuccess
+            if ($taskSuccess) {
+                Write-Log "`u{2714} Android SDK extracted successfully to: $androidSdkDest" "Green"
+            }
+            else {
+                Write-Log "`u{26A0} Android SDK extraction encountered issues, but continuing..." "Yellow"
+            }
+        }
+        elseif ($task.Name -eq "Gradle Cache") {
+            $gradleSuccess = $taskSuccess
+            if ($taskSuccess) {
+                Write-Log "`u{2714} Gradle dependencies extracted successfully" "Green"
+            }
+            else {
+                Write-Log "`u{26A0} Gradle extraction encountered issues, but continuing..." "Yellow"
+            }
+        }
+    }
 
     if (-not $flutterSuccess) {
         Write-Log "`u{274C} Failed to extract Flutter archive" "Red" -IsError
         throw
     }
 
-    Write-Log "`u{2714} Flutter extracted successfully" "Green"
-
     # Install/Extract Android Studio (if available)
     $androidStudioSuccess = $false
     if ($androidStudioArchive) {
-        Write-Log "Processing Android Studio..." "Cyan"
+        Write-Log "[Stage 4/5] Processing Android Studio..." "Cyan"
         $androidStudioSuccess = Install-AndroidStudio -InstallerPath $androidStudioArchive -InstallPath $androidStudioDest
 
         if ($androidStudioSuccess) {
@@ -573,42 +930,8 @@ try {
         }
     }
 
-    # Extract Android SDK only in Offline mode
-    $androidSdkSuccess = $false
-    if ($Mode -eq "Offline" -and $androidSdkArchive) {
-        Write-Log "Extracting Android SDK to: $androidSdkDest" "Cyan"
-        $androidSdkSuccess = Extract-Archive -ArchivePath $androidSdkArchive -DestinationPath $androidSdkDest
-
-        if ($androidSdkSuccess) {
-            Write-Log "`u{2714} Android SDK extracted successfully to: $androidSdkDest" "Green"
-        }
-        else {
-            Write-Log "`u{26A0} Android SDK extraction encountered issues, but continuing..." "Yellow"
-        }
-    }
-    elseif ($Mode -eq "Official") {
-        Write-Log "`u{26A0} Official mode: skipping Android SDK archive extraction." "Yellow"
-    }
-
-    # Extract Gradle cache only in Offline mode
-    $gradleSuccess = $false
-    if ($Mode -eq "Offline" -and $gradleArchive) {
-        Write-Log "Extracting Gradle archive..." "Cyan"
-        $gradleSuccess = Extract-Archive -ArchivePath $gradleArchive -DestinationPath $gradleDest
-
-        if ($gradleSuccess) {
-            Write-Log "`u{2714} Gradle dependencies extracted successfully" "Green"
-        }
-        else {
-            Write-Log "`u{26A0} Gradle extraction encountered issues, but continuing..." "Yellow"
-        }
-    }
-    elseif ($Mode -eq "Offline") {
-        Write-Log "`u{26A0} Skipping Gradle extraction - dependencies may download automatically" "Yellow"
-    }
-
     # Update PATH and Environment Variables
-    Write-Log "Updating environment variables..." "Cyan"
+    Write-Log "[Stage 5/5] Updating environment variables..." "Cyan"
 
     $envScope = $PathScope
 
