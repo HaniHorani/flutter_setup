@@ -478,7 +478,13 @@ function Extract-Archive {
             default { throw "Unsupported extraction type: $($ToolInfo.Type)" }
         }
 
-        Write-Log "`u{2714} Extracted: $([System.IO.Path]::GetFileName($ArchivePath))" "Green"
+        # Verify files were actually written to destination
+        $items = Get-ChildItem -Path $DestinationPath -Force -ErrorAction SilentlyContinue
+        if (-not $items -or $items.Count -eq 0) {
+            throw "Extraction reported success but destination folder is empty: $DestinationPath"
+        }
+
+        Write-Log "`u{2714} Extracted: $([System.IO.Path]::GetFileName($ArchivePath)) ($($items.Count) items)" "Green"
         return $true
     } catch {
         Write-Log "`u{274C} Extraction failed [$([System.IO.Path]::GetFileName($ArchivePath))]: $($_.Exception.Message)" "Red" -IsError
@@ -505,7 +511,7 @@ function Start-ParallelExtraction {
         New-Item -ItemType Directory -Force -Path $DestinationPath | Out-Null
         $proc = Start-Process -FilePath $ToolInfo.Tool `
                               -ArgumentList @("x", "-y", $ArchivePath, "$DestinationPath\") `
-                              -PassThru -WindowStyle Normal
+                              -PassThru -WindowStyle Minimized
         return [PSCustomObject]@{
             Name            = $TaskName
             ArchivePath     = $ArchivePath
@@ -557,7 +563,22 @@ function Wait-ParallelExtractions {
     $results = @()
     foreach ($t in $Tasks) {
         $code    = $t.Process.ExitCode
-        $success = ($code -ge 0 -and $code -le 1)
+        $exitOk  = ($code -ge 0 -and $code -le 1)
+
+        # Verify files were actually written - exit code alone is not enough
+        # on slow machines where WinRAR may report success without completing
+        $hasContent = $false
+        if (Test-Path $t.DestinationPath) {
+            $items = Get-ChildItem -Path $t.DestinationPath -Force -ErrorAction SilentlyContinue
+            $hasContent = ($items -and $items.Count -gt 0)
+        }
+
+        $success = $exitOk -and $hasContent
+
+        if ($exitOk -and -not $hasContent) {
+            Write-Log "`u{26A0} $($t.Name): WinRAR exited OK but destination is empty - will retry sequentially." "Yellow"
+        }
+
         $results += [PSCustomObject]@{
             Name            = $t.Name
             ArchivePath     = $t.ArchivePath
