@@ -88,7 +88,7 @@ function Invoke-FileDownload {
             $bitsCmd = Get-Command -Name "Start-BitsTransfer" -ErrorAction SilentlyContinue
             if ($bitsCmd) {
                 try {
-                    Start-BitsTransfer -Source $Url -Destination $partPath -DisplayName "Downloading $FileName" -ErrorAction Stop
+                    Start-BitsTransfer -Source $Url -Destination $partPath -DisplayName "Downloading $FileName" -Priority Foreground -ErrorAction Stop
                     $downloaded = Test-Path $partPath
                 } catch {
                     Write-SetupLog -Message "BITS transfer failed ($($_.Exception.Message)); falling back to HTTP client." -Level WARN
