@@ -59,7 +59,7 @@ function Format-WinRARPackArguments {
     $exStr = ($xFlags -join " ")
     $srcClean = $SourcePath.TrimEnd('\')
     $srcArg = if ($IncludeRootFolder) { "`"$srcClean`"" } else { "`"$srcClean\*`"" }
-    return "a -r -ep1 -m3 -y -ibck -inul $exStr `"$ArchivePath`" $srcArg".Trim()
+    return "a -r -ep1 -m3 -dh -y -ibck -inul $exStr `"$ArchivePath`" $srcArg".Trim()
 }
 
 function Invoke-WinRARRepackAtomic {

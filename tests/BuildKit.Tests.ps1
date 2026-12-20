@@ -54,7 +54,7 @@ Describe "lib/KitBuilder.ps1" {
     Context "Format-WinRARPackArguments" {
         It "builds WinRAR pack command with exclusion flags and target archive" {
             $args = Format-WinRARPackArguments -ArchivePath "C:\kit\Android.rar.part" -SourcePath "C:\Sdk" -Exclusions @(".temp", "*.lock")
-            $args | Should Match '^a -r -ep1 -m3 -y -ibck -inul'
+            $args | Should Match '^a -r -ep1 -m3 -dh -y -ibck -inul'
             $args | Should Match '-x\*\.temp\*'
             $args | Should Match '-x\*\.lock'
             $args | Should Match '"C:\\kit\\Android\.rar\.part"'
