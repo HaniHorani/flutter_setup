@@ -1,0 +1,14 @@
+<Configuration>
+  <VGpu>Default</VGpu>
+  <Networking>Enable</Networking>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>C:\Users\H_H\Desktop\flutter_setup</HostFolder>
+      <SandboxFolder>C:\Users\WDAGUtilityAccount\Desktop\flutter_setup</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <LogonCommand>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -Command "Set-Location 'C:\Users\WDAGUtilityAccount\Desktop\flutter_setup'; .\setup.ps1 -DryRun"</Command>
+  </LogonCommand>
+</Configuration>

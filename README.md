@@ -1,193 +1,77 @@
-# Flutter Setup Script / سكربت إعداد Flutter
+# Universal Flutter Setup for Windows (v2) / مثبّت Flutter الشامل لويندوز
 
-This README is aligned with the current behavior of [setup.ps1](setup.ps1) and [run.bat](run.bat).
-هذا الملف محدث حسب السلوك الحالي في [setup.ps1](setup.ps1) و [run.bat](run.bat).
+A modular, idempotent, PowerShell 5.1-compatible installer that sets up a complete Flutter development environment on **any Windows 10/11 (64-bit) machine** — online or offline, admin or non-admin, with clean or non-ASCII/spaced user paths.
 
-## Current Defaults / القيم الافتراضية الحالية
+سكربت معياري وموثوق يجهّز بيئة تطوير Flutter كاملة على **أي جهاز Windows 10/11 (64-bit)** — بإنترنت أو بدونه، بصلاحيات مسؤول أو بدونها، وحتى لو كان اسم المستخدم يحتوي مسافات أو أحرفاً عربية.
 
-- Default mode: Offline
-- Archive strategy: Alphabetical
-- PATH scope: User
-- Flutter root: `%USERPROFILE%\develop`
-- Android SDK root: `%LOCALAPPDATA%\Android\Sdk`
-- Archive extraction policy: WinRAR-only
-- Extraction mode: Parallel
-- Max parallel extractions: 3
+## What It Installs / ما الذي يثبته
 
-`run.bat` currently runs:
+1. **Git for Windows** (Required — prefers portable `MinGit` without admin; falls back to `Git-*.exe`)
+2. **Flutter SDK** (Required — atomic extraction with backup/restore + SHA256 verification on download)
+3. **Android Studio** (Optional — silent NSIS install with unquoted `/D=`, or portable ZIP fallback without admin)
+4. **Android SDK** (Optional — local archive with automatic `platform-tools\adb.exe` root detection, or online `cmdline-tools` + `sdkmanager`)
+5. **Gradle Cache** (Optional — Offline mode; verified via `.gradle\caches`)
+6. **VS Code + Flutter/Dart Extensions** (Optional — User Setup without admin + offline `.vsix` or online extension install)
+7. **Android SDK Licenses** (Optional — auto-accepted via `flutter doctor --android-licenses`)
+8. **Android Emulator (AVD)** (Optional — creates an AVD if a local `system-image` exists in the SDK)
 
-```bat
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup.ps1" -Mode Offline -ExtractionMode Parallel -MaxParallelExtractions 3
-```
+## Key Features / أبرز المزايا
 
-## Prerequisites / المتطلبات الأساسية
+- **Idempotent:** Automatically detects and skips already-installed healthy components.
+- **Local-First + Smart Updates:** Uses local files first. When internet is available, checks latest official versions and asks with a **10-second countdown** (defaults safely to existing/local if unanswered). Downloaded packages are verified and cached back into the folder to keep your offline kit fresh.
+- **Smart Upfront UAC:** All prompts and elevation happen in Stage 1 (first minute), then Stage 2 runs unattended to completion. Split-token admins elevate once; standard users never elevate the whole script so `PATH` and files always stay in the user's own profile.
+- **Safe Path Redirection:** If `%USERPROFILE%` has spaces or Arabic/non-ASCII characters, automatically installs to `C:\src` and sets `GRADLE_USER_HOME`.
+- **WinRAR-First Extraction:** Uses installed `WinRAR.exe` → local `winrar*.exe`/`wrar*.exe` `/S` → online `rarlab.com` download → `7-Zip` → portable `UnRAR.exe` (for `.rar`). Never uses slow `Expand-Archive` or `tar.exe`.
+- **Registry-Safe PATH:** Updates `PATH` via Registry preserving `REG_EXPAND_SZ` without expanding `%SystemRoot%` or other variables.
+- **Persistent Logs:** Always saved to `%LOCALAPPDATA%\FlutterSetup\logs\setup-<timestamp>.log`.
 
-- Windows 10/11
-- PowerShell 5.0+
-- Administrator privileges
-- WinRAR installed, OR WinRAR installer available in project folder:
-   - installer name pattern: `winrar*.exe` or `wrar*.exe`
-   - if `rar.exe` is not found, script attempts silent WinRAR install automatically
-
-## Required And Optional Files / الملفات المطلوبة والاختيارية
-
-Place files in the same folder as [setup.ps1](setup.ps1).
-
-| Component | Name pattern | Supported extensions | Required | Notes |
-| --- | --- | --- | --- | --- |
-| Flutter SDK | `flutter*` | `.zip`, `.rar`, `.7z`, `.tar.gz` | Yes | Script stops if not found |
-| Android Studio | `android-studio*` | `.exe`, `.rar`, `.zip`, `.7z` | No | `.exe` installs silently, archives are extracted |
-| Android SDK | `android*` or `sdk*` | `.rar`, `.zip`, `.7z` | No | Used only in `Offline` mode |
-| Gradle cache | `.gradle*` | `.rar`, `.zip`, `.7z`, `.tar.gz` | No | Used only in `Offline` mode |
-| WinRAR installer | `winrar*` or `wrar*` | `.exe` | Conditional | Needed only if WinRAR is not already installed |
-
-## How File Selection Works / آلية اختيار الملفات عند تعدد النسخ
-
-If multiple archives match the same component:
-
-- `Alphabetical`: picks the first name after alphabetical sort (default)
-- `Latest`: picks the newest file by modification time
-
-The script logs all detected candidates and the selected file.
-
-For WinRAR installer files, the script also picks one installer by the same deterministic strategy and runs it only when `rar.exe` is missing.
-
-## Modes / أوضاع التشغيل
-
-### Offline mode (default) / وضع Offline (الافتراضي)
-
-- Extracts Flutter archive
-- Installs or extracts Android Studio if provided
-- Extracts Android SDK archive if provided
-- Extracts Gradle cache archive if provided
-
-### Official mode / وضع Official
-
-- Extracts Flutter archive
-- Installs or extracts Android Studio if provided
-- Skips Android SDK archive extraction (use Android Studio SDK Manager)
-- Ignores Gradle cache archive
-
-## Installation Paths / مسارات التثبيت
-
-Default destinations:
-
-- Flutter: `%USERPROFILE%\develop`
-  - expected binary path after extraction: `%USERPROFILE%\develop\flutter\bin`
-- Android Studio: `C:\Program Files\Android`
-- Android SDK: `%LOCALAPPDATA%\Android\Sdk`
-- Gradle cache extraction target (Offline): `%USERPROFILE%`
-
-Notes:
-
-- Archives are not moved or deleted by the script.
-- Flutter archive content usually contains a `flutter` folder, so final SDK path is typically `%USERPROFILE%\develop\flutter`.
-
-## Environment Variables / متغيرات البيئة
-
-The script updates PATH safely (deduplicated) and only adds directories that exist.
-
-Depending on detected SDK content, PATH can include:
-
-- `...\flutter\bin`
-- `ANDROID_HOME\platform-tools`
-- `ANDROID_HOME\cmdline-tools\latest\bin`
-- `ANDROID_HOME\emulator`
-- legacy paths when available: `ANDROID_HOME\tools`, `ANDROID_HOME\tools\bin`
-
-`ANDROID_HOME` is set when SDK is detected.
-
-Scope is controlled by `-PathScope`:
-
-- `User` (default)
-- `Machine`
-
-## Script Parameters / بارامترات السكربت
-
-| Parameter | Values | Default | Description |
-| --- | --- | --- | --- |
-| `-Mode` | `Official`, `Offline` | `Offline` | Android setup behavior |
-| `-ExtractionMode` | `Parallel`, `Sequential` | `Parallel` | Runs Offline archive extraction concurrently when safe |
-| `-MaxParallelExtractions` | `1..4` | `3` | Max concurrent archive extraction processes |
-| `-ArchiveStrategy` | `Latest`, `Alphabetical` | `Alphabetical` | Archive selection strategy |
-| `-PathScope` | `User`, `Machine` | `User` | Scope for PATH and ANDROID_HOME |
-| `-FlutterRoot` | path | `%USERPROFILE%\develop` | Flutter extraction root |
-| `-AndroidSdkRoot` | path | `%LOCALAPPDATA%\Android\Sdk` | Android SDK destination |
-| `-KeepLog` | switch | Off | Keep `setup_log.txt` on success |
-| `-NonInteractive` | switch | Off | Reserved for automation scenarios |
-
-## Run Examples / أمثلة تشغيل
-
-Default run via [run.bat](run.bat):
+## Quick Start / التشغيل السريع
 
 ```bat
 run.bat
 ```
 
-Offline with latest archive selection and kept log:
+Preview what will happen without making any changes:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\setup.ps1" -Mode Offline -ArchiveStrategy Latest -PathScope User -KeepLog
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\setup.ps1" -DryRun
 ```
 
-Offline with explicit sequential extraction mode:
+## Parameters / المعاملات
+
+| Parameter | Values / Type | Default | Description |
+| --- | --- | --- | --- |
+| `-Mode` | `Offline`, `Official` | `Offline` | `Official` lets Android Studio manage SDK & Gradle |
+| `-ArchiveStrategy` | `Latest`, `Alphabetical` | `Latest` | How to pick when multiple archives exist (`Latest` sorts by semantic version then date) |
+| `-PathScope` | `User`, `Machine` | `User` | Scope for `PATH` and environment variables |
+| `-FlutterRoot` | path | `%USERPROFILE%\develop` (or `C:\src`) | Custom Flutter parent folder |
+| `-AndroidSdkRoot` | path | `%LOCALAPPDATA%\Android\Sdk` (or `C:\src\Android\Sdk`) | Custom Android SDK root |
+| `-Offline` | switch | Off | Skip all internet checks and downloads |
+| `-DryRun` | switch | Off | Show plan without modifying anything |
+| `-Update` | switch | Off | Auto-update outdated components without prompting |
+| `-Force` | switch | Off | Reinstall even if already healthy |
+| `-PromptTimeoutSeconds` | `0..120` | `10` | Countdown seconds before picking safe default |
+| `-Skip` | `string[]` | `@()` | Component names to skip (e.g. `-Skip Emulator,VSCode`) |
+| `-NonInteractive` | switch | Off | No prompts and no final pause (CI/automation) |
+
+## Project Structure / هيكل المشروع
+
+```text
+flutter_setup/
+├── run.bat                  # Quick launcher
+├── setup.ps1                # Two-stage orchestrator
+├── lib/                     # Shared modules (Common, EnvVars, Archive, Download, Sources, Preflight)
+├── components/              # 8 independent component modules + Registry
+├── tests/                   # Pester 3.4 unit & integration tests (Run-AllTests.ps1)
+└── sandbox/                 # Windows Sandbox config (clean-machine.wsb)
+```
+
+## Running Unit Tests / تشغيل اختبارات الوحدة
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\setup.ps1" -Mode Offline -ExtractionMode Sequential
+powershell -NoProfile -ExecutionPolicy Bypass -File ".\tests\Run-AllTests.ps1"
 ```
-
-Official mode with machine-level PATH:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ".\setup.ps1" -Mode Official -PathScope Machine
-```
-
-## Logging Behavior / سلوك اللوج
-
-- Log file: `setup_log.txt`
-- Success + no `-KeepLog`: log is deleted
-- Success + `-KeepLog`: log is kept
-- Any error: log is kept
-
-## Verification After Run / التحقق بعد التشغيل
-
-Run:
-
-```cmd
-flutter --version
-dart --version
-flutter doctor
-flutter doctor --android-licenses
-```
-
-## Troubleshooting / استكشاف الأخطاء
-
-1. If Flutter is not found:
-   - Ensure archive name starts with `flutter`
-   - Confirm extraction tool exists for the archive format
-
-2. If Android SDK archive is detected but ignored:
-   - You are likely in `Official` mode
-   - Run with `-Mode Offline` if you want archive extraction
-
-3. If PATH changes do not apply immediately:
-   - Restart terminal/IDE (or restart Windows session)
-
-4. If archive extraction fails:
-   - Check `setup_log.txt`
-   - Verify archive integrity and WinRAR installation/installer availability
-
-5. If WinRAR installation is required but skipped:
-   - Ensure a local installer exists next to `setup.ps1`
-   - Supported names: `winrar*.exe` or `wrar*.exe`
-
-## Important Notes / ملاحظات مهمة
-
-- Script is Windows-only.
-- Internet is not always required, but it may still be needed if optional archives are missing (for example first Gradle downloads).
-- Flutter archive is mandatory; Android Studio/Android SDK/Gradle archives are optional.
 
 ---
 
-If you need an end-user one-page quick guide, use [RM.md](RM.md).
-إذا أردت نسخة مختصرة للمستخدم النهائي، استخدم [RM.md](RM.md).
+For an Arabic quick-start guide, see [RM.md](RM.md).
