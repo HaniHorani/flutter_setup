@@ -18,7 +18,7 @@ Describe "setup.ps1 Orchestrator" {
 
     Context "Skip parameter" {
         It "honors -Skip for optional components in DryRun" {
-            $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive -Skip @("Emulator", "VSCode") 2>&1
+            $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive -Skip "Emulator,VSCode" 2>&1
             $LASTEXITCODE | Should Be 0
             $joined = ($out | Out-String)
             $joined | Should Match 'Emulator.*Skip'

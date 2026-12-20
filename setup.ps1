@@ -224,7 +224,7 @@ try {
 
     # 4. Inspect all 8 components
     $components = @(Get-AllSetupComponents)
-    $skipSet = @($Skip | ForEach-Object { $_.ToLowerInvariant() })
+    $skipSet = @($Skip | ForEach-Object { $_ -split ',' } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { $_.Trim().ToLowerInvariant() })
     $plan = New-Object System.Collections.Generic.List[PSCustomObject]
 
     foreach ($comp in $components) {

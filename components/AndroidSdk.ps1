@@ -58,7 +58,7 @@ function New-AndroidSdkComponent {
             }
             $platforms = @(Get-ChildItem -Path (Join-Path $sdkRoot "platforms") -Directory -ErrorAction SilentlyContinue)
             $detail = "SDK at $sdkRoot ($($platforms.Count) platforms)"
-            return [PSCustomObject]@{ State = "Healthy"; Version = "$($platforms.Count) platforms"; Path = $sdkRoot; Detail = $detail }
+            return [PSCustomObject]@{ State = "Healthy"; Version = $null; Path = $sdkRoot; Detail = $detail }
         }
         Resolve     = {
             param($Ctx)
