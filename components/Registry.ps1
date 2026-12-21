@@ -11,6 +11,7 @@ function Get-AllSetupComponents {
         (New-AndroidStudioComponent),
         (New-AndroidSdkComponent),
         (New-GradleComponent),
+        (New-PubCacheComponent),
         (New-VSCodeComponent),
         (New-LicensesComponent),
         (New-EmulatorComponent)

@@ -34,12 +34,16 @@ function Get-SafeInstallPaths {
 
     $gradleParent = if ($profileSafe) { $UserProfile } else { "C:\src" }
     $gradleUserHome = if ($profileSafe) { $null } else { "C:\src\.gradle" }
+    $pubCacheDir = if ($profileSafe) { Join-Path $LocalAppData "Pub\Cache" } else { "C:\src\Pub\Cache" }
+    $pubCacheEnvVar = if ($profileSafe) { $null } else { "C:\src\Pub\Cache" }
 
     return [PSCustomObject]@{
         FlutterRoot    = $flutterRoot
         AndroidSdkRoot = $sdkRoot
         GradleParent   = $gradleParent
         GradleUserHome = $gradleUserHome
+        PubCacheDir    = $pubCacheDir
+        PubCacheEnvVar = $pubCacheEnvVar
         Redirected     = $redirected
     }
 }

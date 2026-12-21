@@ -140,3 +140,36 @@ function Invoke-FlutterCacheWarmup {
         }
     }
 }
+
+function New-MinimalPubCacheArchive {
+    param(
+        [Parameter(Mandatory = $true)][string]$FlutterBatPath,
+        [Parameter(Mandatory = $true)][string]$DestinationArchive
+    )
+    if (-not (Test-Path $FlutterBatPath)) {
+        return [PSCustomObject]@{ Success = $false; Error = "flutter.bat not found at $FlutterBatPath" }
+    }
+    $runId = [guid]::NewGuid().ToString("N").Substring(0, 8)
+    $tmpRoot = Join-Path $env:TEMP ("fsetup_minpub_$runId")
+    $tmpPub = Join-Path $tmpRoot "pub_cache"
+    $tmpApp = Join-Path $tmpRoot "template_app"
+    $oldPub = $env:PUB_CACHE
+
+    try {
+        New-Item -ItemType Directory -Path $tmpPub -Force | Out-Null
+        $env:PUB_CACHE = $tmpPub
+
+        Write-SetupLog -Message "Populating minimal offline Pub cache for Flutter template packages..." -Level STEP
+        $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--platforms=android", $tmpApp) -TimeoutSeconds 180
+        if ($cRes.ExitCode -ne 0 -or -not (Test-Path (Join-Path $tmpPub "hosted\pub.dev"))) {
+            return [PSCustomObject]@{ Success = $false; Error = "Failed to populate minimal Pub cache (exit $($cRes.ExitCode)): $($cRes.StdErr)" }
+        }
+
+        return Invoke-WinRARRepackAtomic -SourcePath $tmpPub -DestinationArchive $DestinationArchive -Exclusions @("*.lock", "*.tmp", "log")
+    } finally {
+        $env:PUB_CACHE = $oldPub
+        if (Test-Path $tmpRoot) {
+            Remove-Item -Path $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

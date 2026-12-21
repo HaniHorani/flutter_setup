@@ -104,6 +104,10 @@ try {
                 $grPack = Invoke-WinRARRepackAtomic -SourcePath $gradleDir -DestinationArchive (Join-Path $scriptRoot ".gradle.rar") -Exclusions (Get-ArchiveRepackExclusions -Target "Gradle") -IncludeRootFolder
                 if (-not $grPack.Success) { Write-SetupLog -Message ".gradle.rar repack failed: $($grPack.Error)" -Level WARN }
             }
+            if (Test-Path $flutterBat) {
+                $pubPack = New-MinimalPubCacheArchive -FlutterBatPath $flutterBat -DestinationArchive (Join-Path $scriptRoot "pub-cache.rar")
+                if (-not $pubPack.Success) { Write-SetupLog -Message "pub-cache.rar pack failed: $($pubPack.Error)" -Level WARN }
+            }
         }
     }
 

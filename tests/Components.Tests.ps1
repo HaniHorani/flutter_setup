@@ -16,10 +16,10 @@ if (Test-Path $compDir) {
 
 Describe "components/*.ps1" {
     Context "Component Contract" {
-        It "exposes all 8 components in exact dependency order with required fields" {
+        It "exposes all 9 components in exact dependency order with required fields" {
             $all = @(Get-AllSetupComponents)
-            $all.Count | Should Be 8
-            ($all | ForEach-Object { $_.Name }) -join "," | Should Be "Git,Flutter,AndroidStudio,AndroidSdk,Gradle,VSCode,Licenses,Emulator"
+            $all.Count | Should Be 9
+            ($all | ForEach-Object { $_.Name }) -join "," | Should Be "Git,Flutter,AndroidStudio,AndroidSdk,Gradle,PubCache,VSCode,Licenses,Emulator"
 
             foreach ($c in $all) {
                 $c.Name | Should Not BeNullOrEmpty
