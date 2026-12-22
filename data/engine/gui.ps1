@@ -3,6 +3,8 @@
 .SYNOPSIS
     Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.
     Uses built-in Windows .NET PresentationFramework (no extra downloads required).
+    Includes presets (Full / No Emulator / Lightweight VS Code), Force Replace / Update,
+    component checkboxes, and collapsible Advanced Options (paths, PathScope, Mode).
 #>
 [CmdletBinding()]
 param(
@@ -12,10 +14,11 @@ param(
 $ErrorActionPreference = "Stop"
 $engineRoot = $PSScriptRoot
 
-# Load WPF assemblies (built-in to Windows 10/11)
+# Load WPF & Forms (for FolderBrowserDialog) — built-in to Windows 10/11
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
+Add-Type -AssemblyName System.Windows.Forms
 
 # Load engine libs and components for live status inspection
 foreach ($libFile in @("Common.ps1", "EnvVars.ps1", "Archive.ps1", "Download.ps1", "Sources.ps1", "Preflight.ps1")) {
@@ -34,14 +37,14 @@ $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patter
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Universal Flutter Installer"
-        Height="680" Width="820" MinHeight="620" MinWidth="740"
+        Height="740" Width="880" MinHeight="660" MinWidth="780"
         WindowStartupLocation="CenterScreen"
         Background="#0F172A" Foreground="#F8FAFC" FontFamily="Segoe UI">
     <Window.Resources>
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="#F1F5F9"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Margin" Value="0,4,0,4"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Margin" Value="0,3,0,3"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
         <Style TargetType="Button" x:Key="PrimaryBtn">
@@ -57,14 +60,25 @@ $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patter
             <Setter Property="Background" Value="#334155"/>
             <Setter Property="Foreground" Value="#F8FAFC"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Padding" Value="11,6"/>
             <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style TargetType="Button" x:Key="PresetBtn">
+            <Setter Property="Background" Value="#0F172A"/>
+            <Setter Property="Foreground" Value="#38BDF8"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Margin" Value="0,0,5,6"/>
+            <Setter Property="BorderBrush" Value="#334155"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
     </Window.Resources>
 
-    <Grid Margin="20">
+    <Grid Margin="18">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -73,11 +87,11 @@ $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patter
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Border Grid.Row="0" Background="#1E293B" CornerRadius="10" Padding="18,14" Margin="0,0,0,12">
+        <Border Grid.Row="0" Background="#1E293B" CornerRadius="10" Padding="18,12" Margin="0,0,0,10">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Left">
-                    <TextBlock Text="Universal Flutter Installer" FontSize="22" FontWeight="Bold" Foreground="#38BDF8"/>
-                    <TextBlock x:Name="SubtitleText" Text="بيئة Flutter كاملة جاهزة للعمل بدون إنترنت أو VPN" FontSize="13" Foreground="#94A3B8" Margin="0,3,0,0"/>
+                    <TextBlock Text="Universal Flutter Installer" FontSize="21" FontWeight="Bold" Foreground="#38BDF8"/>
+                    <TextBlock Text="بيئة Flutter كاملة جاهزة للعمل بدون إنترنت أو VPN" FontSize="12.5" Foreground="#94A3B8" Margin="0,2,0,0"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock x:Name="EnvInfoText" FontSize="11.5" Foreground="#CBD5E1" TextAlignment="Right"/>
@@ -86,28 +100,87 @@ $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patter
             </DockPanel>
         </Border>
 
-        <!-- Mode & Options Card -->
-        <Border Grid.Row="1" Background="#1E293B" CornerRadius="10" Padding="16,12" Margin="0,0,0,12">
-            <StackPanel>
-                <CheckBox x:Name="ChkOffline" Content="التثبيت المحلي السريع (Offline) — بدون إنترنت أو VPN (موصى به)" FontWeight="SemiBold"/>
-                <CheckBox x:Name="ChkCheckUpdates" Content="فحص التحديثات من الإنترنت (يتطلب إنترنت جيد / VPN للوصول لخوادم Google)"/>
-                <TextBlock x:Name="VpnHintText" Text="ملاحظة: إذا ظهر تحذير Network resources في flutter doctor بدون VPN فهو طبيعي ولا يؤثر على بناء APK محلياً."
-                           FontSize="11.5" Foreground="#94A3B8" Margin="22,2,0,0" TextWrapping="Wrap"/>
-            </StackPanel>
+        <!-- Mode & Update Options Card -->
+        <Border Grid.Row="1" Background="#1E293B" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="مصدر التثبيت" FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,4"/>
+                    <CheckBox x:Name="ChkOffline" Content="تثبيت محلي سريع (Offline — بدون إنترنت أو VPN)" FontWeight="SemiBold"/>
+                    <CheckBox x:Name="ChkCheckUpdates" Content="فحص التحديثات عبر الإنترنت (يتطلب إنترنت / VPN)"/>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="التعامل مع النسخ الموجودة مسبقاً" FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,4"/>
+                    <CheckBox x:Name="ChkUpdate" Content="تحديث الإصدارات الأقدم تلقائياً (-Update)"/>
+                    <CheckBox x:Name="ChkForce" Content="استبدال / إعادة تثبيت النسخ الموجودة (-Force)" ToolTip="يستبدل Flutter والأدوات المحددة بأمان مع نسخة احتياطية تلقائية"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Collapsible Advanced Options (clean for beginners, powerful for pros) -->
+        <Border Grid.Row="2" Background="#1E293B" CornerRadius="8" Padding="12,6" Margin="0,0,0,10">
+            <Expander Header="خيارات متقدمة للمحترفين (المسارات، نطاق PATH، وضع SDK)" Foreground="#94A3B8" FontSize="12" IsExpanded="False">
+                <Grid Margin="0,8,0,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="125"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="مسار Flutter:" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                    <TextBox x:Name="TxtFlutterRoot" Grid.Row="0" Grid.Column="1" Background="#0B1220" Foreground="#F8FAFC" BorderBrush="#334155" Padding="6,4" Margin="0,0,6,6"/>
+                    <Button x:Name="BtnBrowseFlutter" Grid.Row="0" Grid.Column="2" Content="تصفح..." Style="{StaticResource SecondaryBtn}" Margin="0,0,0,6"/>
+
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="مسار Android SDK:" Foreground="#CBD5E1" VerticalAlignment="Center"/>
+                    <TextBox x:Name="TxtSdkRoot" Grid.Row="1" Grid.Column="1" Background="#0B1220" Foreground="#F8FAFC" BorderBrush="#334155" Padding="6,4" Margin="0,0,6,6"/>
+                    <Button x:Name="BtnBrowseSdk" Grid.Row="1" Grid.Column="2" Content="تصفح..." Style="{StaticResource SecondaryBtn}" Margin="0,0,0,6"/>
+
+                    <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBlock Text="نطاق PATH:" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="CmbPathScope" Width="170" Margin="0,0,20,0" SelectedIndex="0">
+                            <ComboBoxItem Content="User (المستخدم الحالي)"/>
+                            <ComboBoxItem Content="Machine (النظام بالكامل)"/>
+                        </ComboBox>
+                        <TextBlock Text="وضع SDK:" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="CmbMode" Width="210" SelectedIndex="0">
+                            <ComboBoxItem Content="Offline (فك SDK و Gradle محلياً)"/>
+                            <ComboBoxItem Content="Official (إدارة SDK عبر Studio)"/>
+                        </ComboBox>
+                    </StackPanel>
+                </Grid>
+            </Expander>
         </Border>
 
         <!-- Main Body: Components List + Live Log -->
-        <Grid Grid.Row="2" Margin="0,0,0,12">
+        <Grid Grid.Row="3" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="320"/>
+                <ColumnDefinition Width="335"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- Components Card -->
+            <!-- Components Card with Quick Presets -->
             <Border Grid.Column="0" Background="#1E293B" CornerRadius="10" Padding="14">
                 <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="المكوّنات (Components)" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,8"/>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="اختر المكوّنات (Components)" FontSize="13.5" FontWeight="SemiBold" Foreground="#38BDF8" Margin="0,0,0,6"/>
+                        <WrapPanel Margin="0,0,0,4">
+                            <Button x:Name="BtnPresetAll" Content="الكل (كامل)" Style="{StaticResource PresetBtn}"/>
+                            <Button x:Name="BtnPresetNoEmu" Content="بدون محاكي" Style="{StaticResource PresetBtn}"/>
+                            <Button x:Name="BtnPresetLite" Content="خفيف (VS Code)" Style="{StaticResource PresetBtn}"/>
+                        </WrapPanel>
+                    </StackPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="ComponentsPanel"/>
                     </ScrollViewer>
@@ -117,8 +190,8 @@ $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patter
             <!-- Live Log Card -->
             <Border Grid.Column="2" Background="#1E293B" CornerRadius="10" Padding="14">
                 <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock Text="سجل التثبيت المباشر (Live Log)" FontSize="14" FontWeight="SemiBold" Foreground="#38BDF8"/>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <TextBlock Text="سجل التثبيت المباشر (Live Log)" FontSize="13.5" FontWeight="SemiBold" Foreground="#38BDF8"/>
                         <TextBlock x:Name="StatusBadge" Text="جاهز للبدء" HorizontalAlignment="Right" FontSize="12" FontWeight="SemiBold" Foreground="#22C55E"/>
                     </DockPanel>
                     <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
@@ -129,21 +202,21 @@ $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patter
         </Grid>
 
         <!-- Progress Bar -->
-        <Border Grid.Row="3" Background="#1E293B" CornerRadius="8" Padding="12,10" Margin="0,0,0,12">
+        <Border Grid.Row="4" Background="#1E293B" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
             <StackPanel>
-                <DockPanel Margin="0,0,0,6">
-                    <TextBlock x:Name="ProgressLabel" Text="بانتظار الضغط على ابدأ التثبيت..." FontSize="12" Foreground="#CBD5E1"/>
+                <DockPanel Margin="0,0,0,5">
+                    <TextBlock x:Name="ProgressLabel" Text="بانتظار الضغط على ابدأ التثبيت... (تحذير Network resources في flutter doctor طبيعي بدون VPN)" FontSize="11.5" Foreground="#CBD5E1"/>
                     <TextBlock x:Name="ProgressPct" Text="0%" HorizontalAlignment="Right" FontSize="12" FontWeight="Bold" Foreground="#38BDF8"/>
                 </DockPanel>
-                <ProgressBar x:Name="MainProgress" Height="10" Minimum="0" Maximum="100" Value="0" Background="#334155" Foreground="#38BDF8" BorderThickness="0"/>
+                <ProgressBar x:Name="MainProgress" Height="9" Minimum="0" Maximum="100" Value="0" Background="#334155" Foreground="#38BDF8" BorderThickness="0"/>
             </StackPanel>
         </Border>
 
-        <!-- Footer Buttons & Offline Quick Commands -->
-        <DockPanel Grid.Row="4">
+        <!-- Footer Buttons -->
+        <DockPanel Grid.Row="5">
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                 <Button x:Name="BtnCopyCmds" Content="نسخ أوامر Offline" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="BtnOpenLogs" Content="فتح مجلد السجلات" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0"/>
+                <Button x:Name="BtnOpenLogs" Content="فتح السجلات" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0"/>
                 <Button x:Name="BtnDryRun" Content="معاينة الخطة (DryRun)" Style="{StaticResource SecondaryBtn}"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
@@ -163,30 +236,61 @@ if ($VerifyOnly) {
 }
 
 # Bind controls
-$envInfoText   = $window.FindName("EnvInfoText")
-$pathInfoText  = $window.FindName("PathInfoText")
-$chkOffline    = $window.FindName("ChkOffline")
-$chkUpdates    = $window.FindName("ChkCheckUpdates")
-$compPanel     = $window.FindName("ComponentsPanel")
-$logBox        = $window.FindName("LogBox")
-$statusBadge   = $window.FindName("StatusBadge")
-$progressLabel = $window.FindName("ProgressLabel")
-$progressPct   = $window.FindName("ProgressPct")
-$mainProgress  = $window.FindName("MainProgress")
-$btnInstall    = $window.FindName("BtnInstall")
-$btnDryRun     = $window.FindName("BtnDryRun")
-$btnCopyCmds   = $window.FindName("BtnCopyCmds")
-$btnOpenLogs   = $window.FindName("BtnOpenLogs")
+$envInfoText      = $window.FindName("EnvInfoText")
+$pathInfoText     = $window.FindName("PathInfoText")
+$chkOffline       = $window.FindName("ChkOffline")
+$chkUpdates       = $window.FindName("ChkCheckUpdates")
+$chkUpdateFlag    = $window.FindName("ChkUpdate")
+$chkForceFlag     = $window.FindName("ChkForce")
+$txtFlutterRoot   = $window.FindName("TxtFlutterRoot")
+$txtSdkRoot       = $window.FindName("TxtSdkRoot")
+$btnBrowseFlutter = $window.FindName("BtnBrowseFlutter")
+$btnBrowseSdk     = $window.FindName("BtnBrowseSdk")
+$cmbPathScope     = $window.FindName("CmbPathScope")
+$cmbMode          = $window.FindName("CmbMode")
+$btnPresetAll     = $window.FindName("BtnPresetAll")
+$btnPresetNoEmu   = $window.FindName("BtnPresetNoEmu")
+$btnPresetLite    = $window.FindName("BtnPresetLite")
+$compPanel        = $window.FindName("ComponentsPanel")
+$logBox           = $window.FindName("LogBox")
+$statusBadge      = $window.FindName("StatusBadge")
+$progressLabel    = $window.FindName("ProgressLabel")
+$progressPct      = $window.FindName("ProgressPct")
+$mainProgress     = $window.FindName("MainProgress")
+$btnInstall       = $window.FindName("BtnInstall")
+$btnDryRun        = $window.FindName("BtnDryRun")
+$btnCopyCmds      = $window.FindName("BtnCopyCmds")
+$btnOpenLogs      = $window.FindName("BtnOpenLogs")
 
 $envInfoText.Text = "Elevation: $elevationType | Packages: $(if ($hasLocalFlutter) { 'Local Kit Ready' } else { 'Online Needed' })"
 $pathInfoText.Text = "Flutter: $($paths.FlutterRoot)\flutter"
+$txtFlutterRoot.Text = $paths.FlutterRoot
+$txtSdkRoot.Text = $paths.AndroidSdkRoot
 
 # Default to fast Offline mode when local kit is present
 $chkOffline.IsChecked = $hasLocalFlutter
 $chkUpdates.IsChecked = (-not $hasLocalFlutter)
-
 $chkOffline.Add_Checked({ $chkUpdates.IsChecked = $false })
 $chkUpdates.Add_Checked({ $chkOffline.IsChecked = $false })
+
+# Folder browse dialogs
+$btnBrowseFlutter.Add_Click({
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = "اختر المجلد الأب لتثبيت Flutter"
+    $dlg.SelectedPath = $txtFlutterRoot.Text
+    if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        $txtFlutterRoot.Text = $dlg.SelectedPath
+        $pathInfoText.Text = "Flutter: $($dlg.SelectedPath)\flutter"
+    }
+})
+$btnBrowseSdk.Add_Click({
+    $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+    $dlg.Description = "اختر مسار Android SDK"
+    $dlg.SelectedPath = $txtSdkRoot.Text
+    if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+        $txtSdkRoot.Text = $dlg.SelectedPath
+    }
+})
 
 # Populate component checklist with live detected status
 $ctxInspect = [PSCustomObject]@{
@@ -215,7 +319,22 @@ foreach ($comp in $components) {
     $compCheckboxes[$comp.Name] = $cb
 }
 
-# Helper to launch setup.ps1 asynchronously and stream output to LogBox
+# Quick Preset buttons
+$btnPresetAll.Add_Click({
+    foreach ($kv in $compCheckboxes.GetEnumerator()) { $kv.Value.IsChecked = $true }
+})
+$btnPresetNoEmu.Add_Click({
+    foreach ($kv in $compCheckboxes.GetEnumerator()) {
+        $kv.Value.IsChecked = ($kv.Key -ne "Emulator")
+    }
+})
+$btnPresetLite.Add_Click({
+    foreach ($kv in $compCheckboxes.GetEnumerator()) {
+        $kv.Value.IsChecked = ($kv.Key -notin @("AndroidStudio", "Emulator"))
+    }
+})
+
+# Async process runner with live log streaming
 $script:ActiveProcess = $null
 $script:OutputQueue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
 $script:Timer = New-Object System.Windows.Threading.DispatcherTimer
@@ -245,7 +364,7 @@ $script:Timer.Add_Tick({
         if ($code -eq 0) {
             $mainProgress.Value = 100
             $progressPct.Text = "100%"
-            $progressLabel.Text = "اكتمل التثبيت بنجاح! افتح نافذة Terminal جديدة وجرّب: flutter create --offline my_app"
+            $progressLabel.Text = "اكتمل بنجاح! افتح نافذة Terminal جديدة وجرّب: flutter create --offline my_app"
             $statusBadge.Text = "مكتمل بنجاح"
             $statusBadge.Foreground = [System.Windows.Media.Brushes]::LightGreen
         } else {
@@ -276,8 +395,23 @@ function Start-SetupRun {
     $args.Add("-File")
     $args.Add("`"$setupScript`"")
     $args.Add("-NonInteractive")
+
     if ($chkOffline.IsChecked) { $args.Add("-Offline") }
+    if ($chkUpdateFlag.IsChecked) { $args.Add("-Update") }
+    if ($chkForceFlag.IsChecked) { $args.Add("-Force") }
     if ($IsDryRun) { $args.Add("-DryRun") }
+
+    $scopeVal = if ($cmbPathScope.SelectedIndex -eq 1) { "Machine" } else { "User" }
+    $modeVal = if ($cmbMode.SelectedIndex -eq 1) { "Official" } else { "Offline" }
+    $args.Add("-PathScope"); $args.Add($scopeVal)
+    $args.Add("-Mode"); $args.Add($modeVal)
+
+    if (-not [string]::IsNullOrWhiteSpace($txtFlutterRoot.Text)) {
+        $args.Add("-FlutterRoot"); $args.Add("`"$($txtFlutterRoot.Text.Trim())`"")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($txtSdkRoot.Text)) {
+        $args.Add("-AndroidSdkRoot"); $args.Add("`"$($txtSdkRoot.Text.Trim())`"")
+    }
 
     $skipped = @()
     foreach ($kv in $compCheckboxes.GetEnumerator()) {
