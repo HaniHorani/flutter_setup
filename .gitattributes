@@ -1,0 +1,6 @@
+# Exclude dev-only files from GitHub ZIP downloads (git archive) as well
+docs/ export-ignore
+data/engine/tests/ export-ignore
+data/engine/sandbox/ export-ignore
+data/engine/dev/ export-ignore
+.gitattributes export-ignore

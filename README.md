@@ -26,13 +26,19 @@ flutter_setup/
     └── engine/              ← محرك التثبيت (setup.ps1, gui.ps1, lib/, components/, tests/)
 ```
 
-## التشغيل عبر سطر الأوامر (CLI) والاختبارات
+## التشغيل عبر سطر الأوامر (CLI)
 
 - معاينة الخطة بدون تعديل الجهاز:
   ```bat
   Install-Flutter.bat -DryRun -Offline
   ```
-- تشغيل اختبارات الوحدة والتكامل والواجهة الشاملة:
-  ```powershell
-  powershell -NoProfile -ExecutionPolicy Bypass -File ".\data\engine\tests\Run-AllTests.ps1"
+- تثبيت كامل غير تفاعلي بدون محاكي:
+  ```bat
+  Install-Flutter.bat -Offline -NonInteractive -Skip Emulator
   ```
+- تحديث الحزمة الـ Offline (على جهاز متصل بالإنترنت):
+  ```bat
+  Update-Kit.bat
+  ```
+
+> **ملاحظة للمطوّرين:** اختبارات الوحدة والتكامل والوثائق التصميمية موجودة في فرع التطوير (`test_upgrade`)، بينما يحتوي فرع `main` على ملفات التشغيل فقط.
