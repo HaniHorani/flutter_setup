@@ -2,7 +2,8 @@
 <#
 .SYNOPSIS
     Android Emulator (AVD) creation component (optional).
-    Creates a ready-to-use AVD if a local system-image exists in the SDK.
+    Defers SDK / system-image discovery to Install() so clean machines (where Android.rar
+    is extracted earlier in Stage 2) create the AVD automatically!
 #>
 
 function Find-BestSystemImage {
@@ -51,23 +52,24 @@ function New-EmulatorComponent {
         }
         Resolve     = {
             param($Ctx)
-            $sdkRoot = Find-AndroidSdkRoot -BaseSdkPath $Ctx.Paths.AndroidSdkRoot
-            if (-not $sdkRoot) {
-                return [PSCustomObject]@{ SourceType = "Unavailable"; NeedsElevation = $false; UpdateAvailable = $false; Reason = "Android SDK not available." }
-            }
-            $img = Find-BestSystemImage -SdkRoot $sdkRoot
-            if (-not $img) {
-                return [PSCustomObject]@{ SourceType = "Unavailable"; NeedsElevation = $false; UpdateAvailable = $false; Reason = "No local system-image found in SDK (skipped to avoid large download)." }
-            }
-            $avdMgr = Join-Path $sdkRoot "cmdline-tools\latest\bin\avdmanager.bat"
-            if (-not (Test-Path $avdMgr)) {
-                return [PSCustomObject]@{ SourceType = "Unavailable"; NeedsElevation = $false; UpdateAvailable = $false; Reason = "avdmanager.bat not found in cmdline-tools\latest\bin." }
-            }
-            return [PSCustomObject]@{ SourceType = "Action"; NeedsElevation = $false; UpdateAvailable = $false; SystemImage = $img; AvdManager = $avdMgr; Reason = "" }
+            # AndroidSdk may be extracted earlier in Stage 2; resolve system-image inside Install()
+            return [PSCustomObject]@{ SourceType = "Action"; NeedsElevation = $false; UpdateAvailable = $false; Reason = "" }
         }
         Install     = {
             param($Ctx, $Source)
-            # Check CPU virtualization (best effort warning)
+            $sdkRoot = Find-AndroidSdkRoot -BaseSdkPath $Ctx.Paths.AndroidSdkRoot
+            if (-not $sdkRoot) {
+                return [PSCustomObject]@{ Success = $false; Path = $null; Error = "Android SDK not available." }
+            }
+            $img = Find-BestSystemImage -SdkRoot $sdkRoot
+            if (-not $img) {
+                return [PSCustomObject]@{ Success = $false; Path = $null; Error = "No local system-image found in SDK (skipped to avoid large download)." }
+            }
+            $avdMgr = Join-Path $sdkRoot "cmdline-tools\latest\bin\avdmanager.bat"
+            if (-not (Test-Path $avdMgr)) {
+                return [PSCustomObject]@{ Success = $false; Path = $null; Error = "avdmanager.bat not found in cmdline-tools\latest\bin." }
+            }
+
             try {
                 $cpu = Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($cpu -and $cpu.VirtualizationFirmwareEnabled -eq $false) {
@@ -76,14 +78,18 @@ function New-EmulatorComponent {
             } catch { }
 
             $javaHome = Find-JavaHomeForAndroid
-            if ($javaHome) { $env:JAVA_HOME = $javaHome }
+            if (-not $javaHome) {
+                return [PSCustomObject]@{ Success = $false; Path = $null; Error = "Java / Android Studio JBR not found (required by avdmanager)." }
+            }
+            $env:JAVA_HOME = $javaHome
 
             $avdName = "Flutter_Pixel_AVD"
-            $cmd = "echo no | `"$($Source.AvdManager)`" create avd -n $avdName -k `"$($Source.SystemImage)`" --force"
-            $r = Invoke-ExternalProcess -FilePath "cmd.exe" -RawArguments "/c $cmd" -TimeoutSeconds 120
+            $inner = "echo no | `"$avdMgr`" create avd -n $avdName -k `"$img`" --force"
+            $r = Invoke-ExternalProcess -FilePath "cmd.exe" -RawArguments "/s /c `"$inner`"" -TimeoutSeconds 120
             $avds = @(Get-ExistingAvdNames)
             $ok = ($avds.Count -gt 0)
-            return [PSCustomObject]@{ Success = $ok; Path = "$env:USERPROFILE\.android\avd"; Error = if ($ok) { "" } else { "avdmanager failed: $($r.StdErr)" } }
+            $errMsg = if ($ok) { "" } else { "avdmanager failed: $($r.StdErr)" }
+            return [PSCustomObject]@{ Success = $ok; Path = "$env:USERPROFILE\.android\avd"; Error = $errMsg }
         }
         ApplyEnv    = { param($Ctx, $InstallPath) }
         Verify      = {

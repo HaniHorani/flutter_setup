@@ -321,6 +321,27 @@ function Invoke-ExternalProcess {
     }
 }
 
+function Invoke-BatchCommand {
+    <#
+    .SYNOPSIS
+        Safely runs a .bat/.cmd file via cmd.exe /s /c with outer quotes so BOTH
+        the batch path AND any arguments may contain spaces without cmd.exe stripping quotes.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$BatchPath,
+        [string[]]$ArgumentList = @(),
+        [string]$WorkingDirectory = "",
+        [int]$TimeoutSeconds = 0
+    )
+    $quotedArgs = ($ArgumentList | ForEach-Object { Format-QuotedArgument $_ }) -join " "
+    $inner = if ([string]::IsNullOrEmpty($quotedArgs)) {
+        "`"$BatchPath`""
+    } else {
+        "`"$BatchPath`" $quotedArgs"
+    }
+    return Invoke-ExternalProcess -FilePath "cmd.exe" -RawArguments "/s /c `"$inner`"" -WorkingDirectory $WorkingDirectory -TimeoutSeconds $TimeoutSeconds
+}
+
 function Reset-CreatedPaths {
     $script:CreatedPaths.Clear()
 }

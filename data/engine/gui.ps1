@@ -336,6 +336,7 @@ $btnPresetLite.Add_Click({
 
 # Async process runner with live log streaming
 $script:ActiveProcess = $null
+$script:ActiveEventNames = @()
 $script:OutputQueue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
 $script:Timer = New-Object System.Windows.Threading.DispatcherTimer
 $script:Timer.Interval = [TimeSpan]::FromMilliseconds(200)
@@ -355,7 +356,17 @@ $script:Timer.Add_Tick({
     }
 
     if ($script:ActiveProcess -and $script:ActiveProcess.HasExited) {
+        # Drain any trailing output before stopping timer
+        $trailing = $null
+        while ($script:OutputQueue.TryDequeue([ref]$trailing)) {
+            $logBox.AppendText("$trailing`r`n")
+            $logBox.ScrollToEnd()
+        }
         $script:Timer.Stop()
+        foreach ($evName in $script:ActiveEventNames) {
+            Unregister-Event -SourceIdentifier $evName -ErrorAction SilentlyContinue
+        }
+        $script:ActiveEventNames = @()
         $code = $script:ActiveProcess.ExitCode
         $script:ActiveProcess = $null
         $btnInstall.IsEnabled = $true
@@ -388,29 +399,31 @@ function Start-SetupRun {
     $btnDryRun.IsEnabled = $false
 
     $setupScript = Join-Path $engineRoot "setup.ps1"
-    $args = New-Object System.Collections.Generic.List[string]
-    $args.Add("-NoProfile")
-    $args.Add("-ExecutionPolicy")
-    $args.Add("Bypass")
-    $args.Add("-File")
-    $args.Add("`"$setupScript`"")
-    $args.Add("-NonInteractive")
+    $argList = New-Object System.Collections.Generic.List[string]
+    $argList.Add("-NoProfile")
+    $argList.Add("-ExecutionPolicy")
+    $argList.Add("Bypass")
+    $argList.Add("-File")
+    $argList.Add("`"$setupScript`"")
+    $argList.Add("-NonInteractive")
 
-    if ($chkOffline.IsChecked) { $args.Add("-Offline") }
-    if ($chkUpdateFlag.IsChecked) { $args.Add("-Update") }
-    if ($chkForceFlag.IsChecked) { $args.Add("-Force") }
-    if ($IsDryRun) { $args.Add("-DryRun") }
+    if ($chkOffline.IsChecked) { $argList.Add("-Offline") }
+    if ($chkUpdateFlag.IsChecked) { $argList.Add("-Update") }
+    if ($chkForceFlag.IsChecked) { $argList.Add("-Force") }
+    if ($IsDryRun) { $argList.Add("-DryRun") }
 
     $scopeVal = if ($cmbPathScope.SelectedIndex -eq 1) { "Machine" } else { "User" }
     $modeVal = if ($cmbMode.SelectedIndex -eq 1) { "Official" } else { "Offline" }
-    $args.Add("-PathScope"); $args.Add($scopeVal)
-    $args.Add("-Mode"); $args.Add($modeVal)
+    $argList.Add("-PathScope"); $argList.Add($scopeVal)
+    $argList.Add("-Mode"); $argList.Add($modeVal)
 
-    if (-not [string]::IsNullOrWhiteSpace($txtFlutterRoot.Text)) {
-        $args.Add("-FlutterRoot"); $args.Add("`"$($txtFlutterRoot.Text.Trim())`"")
+    $flRootClean = $txtFlutterRoot.Text.Trim().TrimEnd('\')
+    if (-not [string]::IsNullOrWhiteSpace($flRootClean)) {
+        $argList.Add("-FlutterRoot"); $argList.Add("`"$flRootClean`"")
     }
-    if (-not [string]::IsNullOrWhiteSpace($txtSdkRoot.Text)) {
-        $args.Add("-AndroidSdkRoot"); $args.Add("`"$($txtSdkRoot.Text.Trim())`"")
+    $sdkRootClean = $txtSdkRoot.Text.Trim().TrimEnd('\')
+    if (-not [string]::IsNullOrWhiteSpace($sdkRootClean)) {
+        $argList.Add("-AndroidSdkRoot"); $argList.Add("`"$sdkRootClean`"")
     }
 
     $skipped = @()
@@ -418,13 +431,13 @@ function Start-SetupRun {
         if (-not $kv.Value.IsChecked) { $skipped += $kv.Key }
     }
     if ($skipped.Count -gt 0) {
-        $args.Add("-Skip")
-        $args.Add(($skipped -join ","))
+        $argList.Add("-Skip")
+        $argList.Add(($skipped -join ","))
     }
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = "powershell.exe"
-    $psi.Arguments = ($args -join " ")
+    $psi.Arguments = ($argList -join " ")
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
@@ -434,13 +447,13 @@ function Start-SetupRun {
     $proc.StartInfo = $psi
     $proc.EnableRaisingEvents = $true
 
-    $q = $script:OutputQueue
-    $handler = {
-        param($s, $e)
-        if ($null -ne $e.Data) { $q.Enqueue($e.Data) }
+    $evOut = Register-ObjectEvent -InputObject $proc -EventName OutputDataReceived -MessageData $script:OutputQueue -Action {
+        if ($null -ne $EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) }
     }
-    Register-ObjectEvent -InputObject $proc -EventName OutputDataReceived -Action $handler | Out-Null
-    Register-ObjectEvent -InputObject $proc -EventName ErrorDataReceived -Action $handler | Out-Null
+    $evErr = Register-ObjectEvent -InputObject $proc -EventName ErrorDataReceived -MessageData $script:OutputQueue -Action {
+        if ($null -ne $EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) }
+    }
+    $script:ActiveEventNames = @($evOut.Name, $evErr.Name)
 
     $proc.Start() | Out-Null
     $proc.BeginOutputReadLine()

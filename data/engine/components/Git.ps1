@@ -88,7 +88,8 @@ function New-GitComponent {
                     return [PSCustomObject]@{ Success = $false; Path = $null; Error = "Git installer exited with code $($r.ExitCode)." }
                 }
                 $exe = Find-GitExecutable
-                return [PSCustomObject]@{ Success = ($null -ne $exe); Path = (if ($exe) { Split-Path -Parent $exe } else { $null }); Error = "" }
+                $exeDir = if ($exe) { Split-Path -Parent $exe } else { $null }
+                return [PSCustomObject]@{ Success = ($null -ne $exe); Path = $exeDir; Error = "" }
             }
 
             # Extract MinGit zip to %LOCALAPPDATA%\Programs\MinGit
@@ -113,7 +114,8 @@ function New-GitComponent {
             param($Ctx)
             $exe = Find-GitExecutable
             $ver = Get-InstalledGitVersion -GitExe $exe
-            return [PSCustomObject]@{ Success = ($null -ne $ver); Version = $ver; Path = (if ($exe) { Split-Path -Parent $exe } else { $null }) }
+            $exeDir = if ($exe) { Split-Path -Parent $exe } else { $null }
+            return [PSCustomObject]@{ Success = ($null -ne $ver); Version = $ver; Path = $exeDir }
         }
     }
 }

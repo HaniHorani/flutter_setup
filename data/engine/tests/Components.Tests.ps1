@@ -95,4 +95,30 @@ Describe "components/*.ps1" {
             $img | Should BeNullOrEmpty
         }
     }
+
+    Context "Clean-machine Stage 1 Resolve for dependent components (Licenses & Emulator)" {
+        It "queues Licenses and Emulator as Action even before SDK/Java exist on a clean PC" {
+            $cleanCtx = [PSCustomObject]@{
+                ScriptPath = $TestDrive
+                Paths      = [PSCustomObject]@{ FlutterRoot = (Join-Path $TestDrive "fl"); AndroidSdkRoot = (Join-Path $TestDrive "sdk") }
+                Mode       = "Offline"
+                Offline    = $true
+            }
+            $licComp = New-LicensesComponent
+            $emuComp = New-EmulatorComponent
+            (& $licComp.Resolve $cleanCtx).SourceType | Should Be "Action"
+            (& $emuComp.Resolve $cleanCtx).SourceType | Should Be "Action"
+        }
+    }
+
+    Context "Flutter version detection from flutter.version.json" {
+        It "reads frameworkVersion directly from bin\cache\flutter.version.json without invoking flutter.bat" {
+            $fakeFl = Join-Path $TestDrive "fake_flutter"
+            $cacheDir = Join-Path $fakeFl "bin\cache"
+            New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+            Set-Content -Path (Join-Path $cacheDir "flutter.version.json") -Value '{"frameworkVersion":"3.50.3"}'
+
+            Get-InstalledFlutterVersion -FlutterDir $fakeFl | Should Be "3.50.3"
+        }
+    }
 }

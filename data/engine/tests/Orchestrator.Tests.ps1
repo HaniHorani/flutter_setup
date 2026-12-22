@@ -46,5 +46,15 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
                 $errs.Count | Should Be 0
             }
         }
+
+        It "contains zero invalid PS 5.1 '(if (' expression anti-patterns across all runtime scripts" {
+            $runtimeScripts = @(Get-ChildItem -Path $repoRoot -Recurse -Filter "*.ps1" | Where-Object { $_.FullName -notmatch '\\tests\\' })
+            $hits = @()
+            foreach ($f in $runtimeScripts) {
+                $matches = Select-String -Path $f.FullName -Pattern '(?<!\$)\(\s*if\s*\('
+                if ($matches) { $hits += $matches }
+            }
+            $hits.Count | Should Be 0
+        }
     }
 }

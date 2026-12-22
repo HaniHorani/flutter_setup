@@ -8,15 +8,29 @@
 function Get-InstalledFlutterVersion {
     param([string]$FlutterDir)
     if (-not $FlutterDir) { return $null }
+
+    # 1. Flutter 3.27+ stores version metadata in bin\cache\flutter.version.json (instant, zero git/network)
+    $verJson = Join-Path $FlutterDir "bin\cache\flutter.version.json"
+    if (Test-Path $verJson) {
+        try {
+            $j = Get-Content -Path $verJson -Raw -ErrorAction Stop | ConvertFrom-Json
+            if ($j.frameworkVersion) { return [string]$j.frameworkVersion }
+            if ($j.flutterVersion) { return [string]$j.flutterVersion }
+        } catch { }
+    }
+
+    # 2. Legacy Flutter version file
     $verFile = Join-Path $FlutterDir "version"
     if (Test-Path $verFile) {
         $raw = (Get-Content -Path $verFile -ErrorAction SilentlyContinue | Select-Object -First 1)
         $parsed = Get-ParsedVersionFromName -Name $raw
         if ($parsed) { return $parsed }
     }
+
+    # 3. Fallback: invoke flutter.bat --version safely via Invoke-BatchCommand
     $bat = Join-Path $FlutterDir "bin\flutter.bat"
     if (Test-Path $bat) {
-        $r = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $bat, "--version", "--suppress-analytics") -TimeoutSeconds 30
+        $r = Invoke-BatchCommand -BatchPath $bat -ArgumentList @("--version", "--suppress-analytics") -TimeoutSeconds 45
         if ($r.ExitCode -eq 0) {
             return Get-ParsedVersionFromName -Name $r.StdOut
         }
@@ -118,11 +132,19 @@ function New-FlutterComponent {
         }
         ApplyEnv    = {
             param($Ctx, $InstallPath)
-            $flutterBin = Join-Path $Ctx.Paths.FlutterRoot "flutter\bin"
+            $flutterDir = Join-Path $Ctx.Paths.FlutterRoot "flutter"
+            $flutterBin = Join-Path $flutterDir "bin"
             # Only remove old flutter\bin AFTER verifying new flutter.bat exists!
             if (Test-Path (Join-Path $flutterBin "flutter.bat")) {
                 Remove-RegistryPathEntries -Pattern "*\flutter\bin" -Scope $Ctx.PathScope
                 Add-RegistryPathEntries -Entries @($flutterBin) -Scope $Ctx.PathScope -RequireExisting | Out-Null
+
+                # Prevent Git 'dubious ownership' error when extracted under elevated Admin token
+                $gitExe = Find-GitExecutable
+                if ($gitExe) {
+                    $safeDir = $flutterDir -replace '\\', '/'
+                    Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("config", "--global", "--add", "safe.directory", $safeDir) -TimeoutSeconds 10 | Out-Null
+                }
             }
         }
         Verify      = {

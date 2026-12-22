@@ -236,25 +236,12 @@ function Expand-ArchiveAtomic {
             if (-not (Test-Path $destTrim)) {
                 New-Item -ItemType Directory -Path $destTrim -Force | Out-Null
             }
-            # Move top-level extracted items into destination (e.g. .gradle into %USERPROFILE%)
-            $stagedItems = @(Get-ChildItem -Path $stagingDir -Force)
-            foreach ($item in $stagedItems) {
-                $targetItem = Join-Path $destTrim $item.Name
-                if (Test-Path $targetItem) {
-                    $itemBackup = "$targetItem.backup_$runId"
-                    Move-Item -Path $targetItem -Destination $itemBackup -Force
-                    try {
-                        Move-Item -Path $item.FullName -Destination $targetItem -Force
-                        Remove-Item -Path $itemBackup -Recurse -Force -ErrorAction SilentlyContinue
-                    } catch {
-                        if (-not (Test-Path $targetItem) -and (Test-Path $itemBackup)) {
-                            Move-Item -Path $itemBackup -Destination $targetItem -Force -ErrorAction SilentlyContinue
-                        }
-                        throw
-                    }
-                } else {
-                    Move-Item -Path $item.FullName -Destination $targetItem -Force
-                }
+            # Non-destructive recursive directory merge: overwrites matching archive files
+            # while preserving pre-existing user files (e.g. gradle.properties, user pub packages)
+            $robo = Invoke-ExternalProcess -FilePath "robocopy.exe" -RawArguments "`"$stagingDir`" `"$destTrim`" /E /R:2 /W:1 /NFL /NDL /NJH /NJS /NP"
+            # Robocopy exit codes 0..7 indicate success; >= 8 indicates failure
+            if ($robo.ExitCode -ge 8 -or $robo.ExitCode -lt 0) {
+                throw "Robocopy merge failed with exit code $($robo.ExitCode): $($robo.StdErr)"
             }
         } elseif ($ReplaceTarget) {
             $hadExisting = Test-Path $destTrim

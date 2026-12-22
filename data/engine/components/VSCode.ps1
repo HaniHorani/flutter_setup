@@ -20,7 +20,7 @@ function Find-VSCodeCli {
 function Test-VSCodeFlutterExtensionInstalled {
     param([string]$CodeCli)
     if (-not $CodeCli -or -not (Test-Path $CodeCli)) { return $false }
-    $r = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $CodeCli, "--list-extensions") -TimeoutSeconds 20
+    $r = Invoke-BatchCommand -BatchPath $CodeCli -ArgumentList @("--list-extensions") -TimeoutSeconds 20
     if ($r.ExitCode -eq 0 -and $r.StdOut -match 'Dart-Code\.flutter') {
         return $true
     }
@@ -89,10 +89,10 @@ function New-VSCodeComponent {
 
                 if ($orderedVsix.Count -gt 0) {
                     foreach ($v in $orderedVsix) {
-                        Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $cli, "--install-extension", $v.FullName, "--force") -TimeoutSeconds 120 | Out-Null
+                        Invoke-BatchCommand -BatchPath $cli -ArgumentList @("--install-extension", $v.FullName, "--force") -TimeoutSeconds 120 | Out-Null
                     }
                 } elseif (-not $Ctx.Offline -and $Ctx.OnlineAvailable) {
-                    Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $cli, "--install-extension", "Dart-Code.flutter", "--force") -TimeoutSeconds 180 | Out-Null
+                    Invoke-BatchCommand -BatchPath $cli -ArgumentList @("--install-extension", "Dart-Code.flutter", "--force") -TimeoutSeconds 180 | Out-Null
                 } else {
                     Write-SetupLog -Message "VS Code installed, but Dart-Code.flutter extension skipped (offline & no .vsix)." -Level WARN
                 }

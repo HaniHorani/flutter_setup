@@ -125,7 +125,7 @@ function New-AndroidSdkComponent {
                 $env:JAVA_HOME = $javaHome
                 $sdkMgr = Join-Path $cmdToolsLatest "bin\sdkmanager.bat"
                 Write-SetupLog -Message "Installing Android platform-tools and latest platform via sdkmanager..." -Level STEP
-                $r = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", "echo y | `"$sdkMgr`" --sdk_root=`"$dest`" `"platform-tools`" `"platforms;android-35`" `"build-tools;35.0.0`"") -TimeoutSeconds 900
+                $r = Invoke-ExternalProcess -FilePath "cmd.exe" -RawArguments "/s /c `"echo y | `"$sdkMgr`" --sdk_root=`"$dest`" `"platform-tools`" `"platforms;android-35`" `"build-tools;35.0.0`"`"" -TimeoutSeconds 900
                 $trueRoot = Find-AndroidSdkRoot -BaseSdkPath $dest
                 return [PSCustomObject]@{ Success = ($null -ne $trueRoot); Path = $trueRoot; Error = if ($trueRoot) { "" } else { "sdkmanager failed: $($r.StdErr)" } }
             }

@@ -2,6 +2,8 @@
 <#
 .SYNOPSIS
     Android SDK licenses auto-acceptance component.
+    Defers Java/JBR lookup to Install() so clean machines (where Android Studio
+    is installed earlier in Stage 2) succeed instead of skipping in Stage 1.
 #>
 
 function New-LicensesComponent {
@@ -14,7 +16,7 @@ function New-LicensesComponent {
             param($Ctx)
             $sdkRoot = Find-AndroidSdkRoot -BaseSdkPath $Ctx.Paths.AndroidSdkRoot
             if (-not $sdkRoot) {
-                return [PSCustomObject]@{ State = "Missing"; Version = $null; Path = $null; Detail = "Android SDK not found" }
+                return [PSCustomObject]@{ State = "Missing"; Version = $null; Path = $null; Detail = "Android SDK not found yet" }
             }
             $licDir = Join-Path $sdkRoot "licenses"
             if (Test-Path (Join-Path $licDir "android-sdk-license")) {
@@ -24,35 +26,37 @@ function New-LicensesComponent {
         }
         Resolve     = {
             param($Ctx)
-            $javaHome = Find-JavaHomeForAndroid
-            if (-not $javaHome) {
-                return [PSCustomObject]@{ SourceType = "Unavailable"; NeedsElevation = $false; UpdateAvailable = $false; Reason = "Java / Android Studio JBR not found (required by sdkmanager)." }
-            }
+            # Java/JBR may be installed by AndroidStudio earlier in Stage 2, so queue as Action
             return [PSCustomObject]@{ SourceType = "Action"; NeedsElevation = $false; UpdateAvailable = $false; Reason = "" }
         }
         Install     = {
             param($Ctx, $Source)
             $flutterBat = Join-Path $Ctx.Paths.FlutterRoot "flutter\bin\flutter.bat"
             $javaHome = Find-JavaHomeForAndroid
-            if ($javaHome) { $env:JAVA_HOME = $javaHome }
+            if (-not $javaHome) {
+                return [PSCustomObject]@{ Success = $false; Path = $null; Error = "Java / Android Studio JBR not found (required to accept licenses)." }
+            }
+            $env:JAVA_HOME = $javaHome
 
             if (-not (Test-Path $flutterBat)) {
                 return [PSCustomObject]@{ Success = $false; Path = $null; Error = "flutter.bat not found." }
             }
 
-            # Feed 20 'y' lines to accept all Android SDK licenses non-interactively
-            $cmd = 'powershell -NoProfile -Command "1..20 | ForEach-Object { ''y'' }" | "' + $flutterBat + '" doctor --android-licenses'
-            $r = Invoke-ExternalProcess -FilePath "cmd.exe" -RawArguments "/c $cmd" -TimeoutSeconds 120
+            $inner = 'powershell -NoProfile -Command "1..20 | ForEach-Object { ''y'' }" | "' + $flutterBat + '" doctor --android-licenses'
+            $r = Invoke-ExternalProcess -FilePath "cmd.exe" -RawArguments "/s /c `"$inner`"" -TimeoutSeconds 120
             $sdkRoot = Find-AndroidSdkRoot -BaseSdkPath $Ctx.Paths.AndroidSdkRoot
-            $ok = ($r.ExitCode -eq 0) -or ($sdkRoot -and (Test-Path (Join-Path $sdkRoot "licenses\android-sdk-license")))
-            return [PSCustomObject]@{ Success = $ok; Path = (if ($sdkRoot) { Join-Path $sdkRoot "licenses" } else { $null }); Error = if ($ok) { "" } else { $r.StdErr } }
+            $licPath = if ($sdkRoot) { Join-Path $sdkRoot "licenses" } else { $null }
+            $ok = ($r.ExitCode -eq 0) -or ($licPath -and (Test-Path (Join-Path $licPath "android-sdk-license")))
+            $errMsg = if ($ok) { "" } else { $r.StdErr }
+            return [PSCustomObject]@{ Success = $ok; Path = $licPath; Error = $errMsg }
         }
         ApplyEnv    = { param($Ctx, $InstallPath) }
         Verify      = {
             param($Ctx)
             $sdkRoot = Find-AndroidSdkRoot -BaseSdkPath $Ctx.Paths.AndroidSdkRoot
-            $ok = ($sdkRoot -and (Test-Path (Join-Path $sdkRoot "licenses\android-sdk-license")))
-            return [PSCustomObject]@{ Success = $ok; Version = $null; Path = (if ($sdkRoot) { Join-Path $sdkRoot "licenses" } else { $null }) }
+            $licPath = if ($sdkRoot) { Join-Path $sdkRoot "licenses" } else { $null }
+            $ok = ($null -ne $licPath) -and (Test-Path (Join-Path $licPath "android-sdk-license"))
+            return [PSCustomObject]@{ Success = $ok; Version = $null; Path = $licPath }
         }
     }
 }

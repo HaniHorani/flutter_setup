@@ -514,7 +514,7 @@ try {
     $flutterBat = Join-Path $paths.FlutterRoot "flutter\bin\flutter.bat"
     if (Test-Path $flutterBat) {
         Write-SetupLog -Message "Running 'flutter doctor'..." -Level STEP
-        $doc = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $flutterBat, "doctor", "--suppress-analytics") -TimeoutSeconds 90
+        $doc = Invoke-BatchCommand -BatchPath $flutterBat -ArgumentList @("doctor", "--suppress-analytics") -TimeoutSeconds 90
         if ($doc.StdOut) {
             Write-Host $doc.StdOut
             Add-Content -Path $logPath -Value $doc.StdOut -Encoding UTF8 -ErrorAction SilentlyContinue

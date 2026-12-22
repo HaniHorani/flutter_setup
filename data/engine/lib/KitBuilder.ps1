@@ -121,13 +121,13 @@ function Invoke-FlutterCacheWarmup {
     $tempProj = Join-Path $env:TEMP ("fsetup_warmup_" + [guid]::NewGuid().ToString("N").Substring(0, 8))
     try {
         Write-SetupLog -Message "Creating temporary Flutter project to warm Gradle & Android SDK caches..." -Level STEP
-        $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--platforms=android", $tempProj) -TimeoutSeconds 180
+        $cRes = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("create", "--platforms=android", $tempProj) -TimeoutSeconds 180
         if ($cRes.ExitCode -ne 0) {
             return [PSCustomObject]@{ Success = $false; Error = "flutter create failed (exit $($cRes.ExitCode)): $($cRes.StdErr)" }
         }
 
         Write-SetupLog -Message "Running 'flutter build apk --debug' to download all matching Gradle & Android SDK dependencies..." -Level STEP
-        $bRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "build", "apk", "--debug") -WorkingDirectory $tempProj -TimeoutSeconds $TimeoutSeconds
+        $bRes = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("build", "apk", "--debug") -WorkingDirectory $tempProj -TimeoutSeconds $TimeoutSeconds
         if ($bRes.ExitCode -ne 0) {
             return [PSCustomObject]@{ Success = $false; Error = "flutter build apk failed (exit $($bRes.ExitCode)): $($bRes.StdErr)" }
         }
@@ -160,7 +160,7 @@ function New-MinimalPubCacheArchive {
         $env:PUB_CACHE = $tmpPub
 
         Write-SetupLog -Message "Populating minimal offline Pub cache for Flutter template packages..." -Level STEP
-        $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--platforms=android", $tmpApp) -TimeoutSeconds 180
+        $cRes = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("create", "--platforms=android", $tmpApp) -TimeoutSeconds 180
         if ($cRes.ExitCode -ne 0 -or -not (Test-Path (Join-Path $tmpPub "hosted\pub.dev"))) {
             return [PSCustomObject]@{ Success = $false; Error = "Failed to populate minimal Pub cache (exit $($cRes.ExitCode)): $($cRes.StdErr)" }
         }
@@ -213,9 +213,9 @@ function New-MinimalGradleCacheArchive {
         $env:GRADLE_USER_HOME = $tmpGradleHome
 
         Write-SetupLog -Message "Creating clean Flutter template project to detect required Gradle version..." -Level STEP
-        $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--offline", "--platforms=android", $tmpApp) -TimeoutSeconds 180
+        $cRes = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("create", "--offline", "--platforms=android", $tmpApp) -TimeoutSeconds 180
         if ($cRes.ExitCode -ne 0) {
-            $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--platforms=android", $tmpApp) -TimeoutSeconds 180
+            $cRes = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("create", "--platforms=android", $tmpApp) -TimeoutSeconds 180
             if ($cRes.ExitCode -ne 0) {
                 return [PSCustomObject]@{ Success = $false; Error = "flutter create failed (exit $($cRes.ExitCode)): $($cRes.StdErr)" }
             }
@@ -248,11 +248,11 @@ function New-MinimalGradleCacheArchive {
         # 3. Verify 100% offline debug APK build using ONLY this lean GRADLE_USER_HOME!
         Write-SetupLog -Message "Verifying offline APK build against lean GRADLE_USER_HOME..." -Level STEP
         $gradlew = Join-Path $tmpApp "android\gradlew.bat"
-        $dRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $gradlew, "assembleDebug", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
+        $dRes = Invoke-BatchCommand -BatchPath $gradlew -ArgumentList @("assembleDebug", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
         if ($dRes.ExitCode -ne 0) {
             # If offline failed (e.g. brand-new machine with empty host modules-2), try online warmup once
             Write-SetupLog -Message "Offline verification needed missing artifacts; warming online..." -Level WARN
-            $dRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "build", "apk", "--debug", "--no-pub") -WorkingDirectory $tmpApp -TimeoutSeconds $TimeoutSeconds
+            $dRes = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("build", "apk", "--debug", "--no-pub") -WorkingDirectory $tmpApp -TimeoutSeconds $TimeoutSeconds
             if ($dRes.ExitCode -ne 0) {
                 return [PSCustomObject]@{ Success = $false; Error = "Gradle warmup failed (exit $($dRes.ExitCode)): $($dRes.StdErr)" }
             }
@@ -262,7 +262,7 @@ function New-MinimalGradleCacheArchive {
 
         if ($IncludeRelease) {
             Write-SetupLog -Message "Verifying offline release APK build..." -Level STEP
-            $rRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $gradlew, "assembleRelease", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
+            $rRes = Invoke-BatchCommand -BatchPath $gradlew -ArgumentList @("assembleRelease", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
             if ($rRes.ExitCode -eq 0) {
                 Write-SetupLog -Message "Offline release APK build also SUCCEEDED!" -Level OK
             } else {
