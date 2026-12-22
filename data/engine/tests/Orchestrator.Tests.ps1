@@ -46,6 +46,24 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
             $LASTEXITCODE | Should Be 0
             ($out | Out-String) | Should Match 'WPF_XAML_VALID'
         }
+
+        It "exits completely with zero leftover background processes when window is closed" {
+            $p = Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", $guiScript) -PassThru
+            try {
+                $dl = [DateTime]::UtcNow.AddSeconds(12)
+                while ($p.MainWindowHandle -eq [IntPtr]::Zero -and -not $p.HasExited -and [DateTime]::UtcNow -lt $dl) {
+                    Start-Sleep -Milliseconds 150
+                    $p.Refresh()
+                }
+                $p.MainWindowHandle | Should Not Be ([IntPtr]::Zero)
+                $p.CloseMainWindow() | Out-Null
+                $exited = $p.WaitForExit(5000)
+                $exited | Should Be $true
+                $p.ExitCode | Should Be 0
+            } finally {
+                if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            }
+        }
     }
 
     Context "PowerShell 5.1 Syntax & Encoding Guard (all scripts)" {

@@ -1,18 +1,19 @@
 {
-  "BrowseFlutter": "Select parent directory for Flutter installation",
-  "BrowseSdk": "Select Android SDK directory",
-  "RequiredTooltip": "Required core component",
-  "Stage1": "Stage 1/2: Inspecting environment and building plan...",
+  "BrowseFlutter": "Select parent directory for Flutter SDK installation",
+  "BrowseSdk": "Select target directory for Android SDK",
+  "RequiredTooltip": "Core component required by Flutter",
+  "Stage1": "Stage 1/2: Inspecting system and building installation plan...",
   "Stage2": "Stage 2/2: Installing selected components...",
   "Summary": "Running final verification and flutter doctor...",
-  "DoneLabel": "Completed successfully! Open a new terminal and run: flutter create --offline my_app",
+  "DoneLabel": "Environment ready! Open a new terminal and run: flutter create --offline my_app",
   "DoneBadge": "Completed",
-  "DryRunDoneLabel": "Dry run finished - preview only, no files or settings were changed.",
+  "DryRunDoneLabel": "Preview complete — no files or system settings were modified.",
   "DryRunDoneBadge": "Preview Done",
-  "ErrLabel": "Finished with errors (exit code {0}) - review the log above.",
+  "ErrLabel": "Finished with errors (exit code {0}) — inspect the live log above.",
   "ErrBadge": "Failed",
   "InvalidInputBadge": "Invalid Input",
   "DryRunBadge": "Previewing...",
   "InstallingBadge": "Installing...",
-  "CopiedLabel": "Offline Flutter commands copied to clipboard!"
+  "UpdatingBadge": "Checking Update...",
+  "CopiedLabel": "Offline build commands copied to clipboard (flutter create --offline & build apk)!"
 }

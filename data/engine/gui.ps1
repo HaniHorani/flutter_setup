@@ -1,9 +1,9 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.
-    Pure ASCII PowerShell script; loads layout from gui.xaml and UI strings from gui-strings.json.
-    Supports -VerifyOnly (XAML validation) and -RenderScreenshotPath (off-screen visual test render).
+    Kernel Tech — Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.
+    Pure ASCII PowerShell script; loads layout from gui.xaml and strings from gui-strings.json.
+    Guarantees clean exit (single-instance Mutex + taskkill /T /F + Dispatcher shutdown + Environment::Exit).
 #>
 [CmdletBinding()]
 param(
@@ -13,6 +13,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $engineRoot = $PSScriptRoot
+$repoRoot = Split-Path -Parent (Split-Path -Parent $engineRoot)
 
 # Load built-in Windows WPF & FolderBrowserDialog assemblies (zero external dependencies)
 Add-Type -AssemblyName PresentationFramework
@@ -20,8 +21,26 @@ Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 Add-Type -AssemblyName System.Windows.Forms
 
+# Single-instance guard for interactive launches (prevents accidental duplicate hidden instances)
+$script:InstanceMutex = $null
+$script:OwnsMutex = $false
+if (-not $VerifyOnly -and [string]::IsNullOrWhiteSpace($RenderScreenshotPath)) {
+    $createdNew = $false
+    $script:InstanceMutex = New-Object System.Threading.Mutex($true, "Local\KernelTech_FlutterInstaller_GUI", [ref]$createdNew)
+    $script:OwnsMutex = $createdNew
+    if (-not $createdNew) {
+        [System.Windows.MessageBox]::Show(
+            "Kernel Tech Flutter Installer is already running.",
+            "Kernel Tech — Flutter Environment Installer",
+            [System.Windows.MessageBoxButton]::OK,
+            [System.Windows.MessageBoxImage]::Information
+        ) | Out-Null
+        exit 0
+    }
+}
+
 # Load engine libs and components for live status inspection
-foreach ($libFile in @("Common.ps1", "EnvVars.ps1", "Archive.ps1", "Download.ps1", "Sources.ps1", "Preflight.ps1")) {
+foreach ($libFile in @("Common.ps1", "EnvVars.ps1", "Archive.ps1", "Download.ps1", "Sources.ps1", "Preflight.ps1", "SelfUpdate.ps1")) {
     . (Join-Path $engineRoot "lib\$libFile")
 }
 foreach ($compFile in @("Git.ps1", "Flutter.ps1", "AndroidStudio.ps1", "AndroidSdk.ps1", "Gradle.ps1", "PubCache.ps1", "VSCode.ps1", "Licenses.ps1", "Emulator.ps1", "Registry.ps1")) {
@@ -47,6 +66,7 @@ if ($VerifyOnly) {
 }
 
 # Bind controls
+$brandLogoFrame   = $window.FindName("BrandLogoFrame")
 $envInfoText      = $window.FindName("EnvInfoText")
 $pathInfoText     = $window.FindName("PathInfoText")
 $chkOffline       = $window.FindName("ChkOffline")
@@ -71,18 +91,45 @@ $progressPct      = $window.FindName("ProgressPct")
 $mainProgress     = $window.FindName("MainProgress")
 $btnInstall       = $window.FindName("BtnInstall")
 $btnDryRun        = $window.FindName("BtnDryRun")
+$btnSelfUpdate    = $window.FindName("BtnSelfUpdate")
 $btnCopyCmds      = $window.FindName("BtnCopyCmds")
 $btnOpenLogs      = $window.FindName("BtnOpenLogs")
 $validationBanner = $window.FindName("ValidationBanner")
 
+# Load Kernel Tech logo into rounded header emblem and Window taskbar icon (memory-cached so file is never locked)
+function New-CachedBitmapImage {
+    param([string]$ImagePath)
+    if (-not (Test-Path $ImagePath)) { return $null }
+    $bi = New-Object System.Windows.Media.Imaging.BitmapImage
+    $bi.BeginInit()
+    $bi.UriSource = New-Object System.Uri($ImagePath, [System.UriKind]::Absolute)
+    $bi.CacheOption = [System.Windows.Media.Imaging.BitmapCacheOption]::OnLoad
+    $bi.EndInit()
+    $bi.Freeze()
+    return $bi
+}
+
+$logoFile = Join-Path $engineRoot "assets\kernel_tech_logo.jpg"
+$iconFile = Join-Path $engineRoot "assets\kernel_tech_icon.png"
+$logoImg = New-CachedBitmapImage -ImagePath $logoFile
+if ($logoImg -and $brandLogoFrame) {
+    $imgBrush = New-Object System.Windows.Media.ImageBrush($logoImg)
+    $imgBrush.Stretch = [System.Windows.Media.Stretch]::UniformToFill
+    $brandLogoFrame.Background = $imgBrush
+}
+$iconImg = New-CachedBitmapImage -ImagePath $iconFile
+if ($iconImg) {
+    $window.Icon = $iconImg
+}
+
 $brushConverter = New-Object System.Windows.Media.BrushConverter
-$pkgLabel = if ($hasLocalFlutter) { "Local Kit Ready" } else { "Online Needed" }
-$envInfoText.Text = "Elevation: $elevationType  |  Packages: $pkgLabel"
+$pkgLabel = if ($hasLocalFlutter) { "Offline Kit Ready" } else { "Online Download" }
+$envInfoText.Text = "Privileges: $elevationType  |  Kit: $pkgLabel"
 $pathInfoText.Text = "Target: $($paths.FlutterRoot)\flutter"
 $txtFlutterRoot.Text = $paths.FlutterRoot
 $txtSdkRoot.Text = $paths.AndroidSdkRoot
 
-# Default to fast Offline mode when local kit is present (RadioButton group guarantees mutual exclusivity)
+# Default to fast Offline mode when local kit is present (RadioButton group enforces single selection)
 $chkOffline.IsChecked = $hasLocalFlutter
 $chkUpdates.IsChecked = (-not $hasLocalFlutter)
 
@@ -136,8 +183,8 @@ foreach ($comp in $components) {
         $pillText.Foreground = $brushConverter.ConvertFromString("#34D399")
         $pillText.Text = "Installed"
     } else {
-        $pill.Background = $brushConverter.ConvertFromString("#1E3A5F")
-        $pillText.Foreground = $brushConverter.ConvertFromString("#38BDF8")
+        $pill.Background = $brushConverter.ConvertFromString("#0E2A47")
+        $pillText.Foreground = $brushConverter.ConvertFromString("#22D3EE")
         $pillText.Text = "Install"
     }
     $pill.Child = $pillText
@@ -195,6 +242,15 @@ $btnPresetLite.Add_Click({
     }
 })
 
+function Stop-ProcessTree {
+    param([int]$ProcessId)
+    if ($ProcessId -le 0) { return }
+    try {
+        # /T kills the ENTIRE child process tree (cmd.exe, WinRAR.exe, robocopy.exe, flutter.bat)
+        Start-Process -FilePath "taskkill.exe" -ArgumentList "/PID $ProcessId /T /F" -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
+    } catch { }
+}
+
 # Async process runner with live log streaming
 $script:ActiveProcess = $null
 $script:ActiveRunIsDryRun = $false
@@ -232,6 +288,7 @@ $script:Timer.Add_Tick({
         $script:ActiveProcess = $null
         $btnInstall.IsEnabled = $true
         $btnDryRun.IsEnabled = $true
+        $btnSelfUpdate.IsEnabled = $true
 
         if ($code -eq 0) {
             $mainProgress.Value = 100
@@ -239,8 +296,8 @@ $script:Timer.Add_Tick({
             if ($script:ActiveRunIsDryRun) {
                 $progressLabel.Text = $strings.DryRunDoneLabel
                 $statusBadge.Text = $strings.DryRunDoneBadge
-                $statusPill.Background = $brushConverter.ConvertFromString("#1E3A5F")
-                $statusBadge.Foreground = $brushConverter.ConvertFromString("#38BDF8")
+                $statusPill.Background = $brushConverter.ConvertFromString("#0E2A47")
+                $statusBadge.Foreground = $brushConverter.ConvertFromString("#22D3EE")
             } else {
                 $progressLabel.Text = $strings.DoneLabel
                 $statusBadge.Text = $strings.DoneBadge
@@ -292,10 +349,11 @@ function Start-SetupRun {
     $mainProgress.Value = 5
     $progressPct.Text = "5%"
     $statusBadge.Text = if ($IsDryRun) { $strings.DryRunBadge } else { $strings.InstallingBadge }
-    $statusPill.Background = $brushConverter.ConvertFromString("#1E3A5F")
-    $statusBadge.Foreground = $brushConverter.ConvertFromString("#38BDF8")
+    $statusPill.Background = $brushConverter.ConvertFromString("#0E2A47")
+    $statusBadge.Foreground = $brushConverter.ConvertFromString("#22D3EE")
     $btnInstall.IsEnabled = $false
     $btnDryRun.IsEnabled = $false
+    $btnSelfUpdate.IsEnabled = $false
 
     $setupScript = Join-Path $engineRoot "setup.ps1"
     $argList = New-Object System.Collections.Generic.List[string]
@@ -364,6 +422,29 @@ function Start-SetupRun {
 $btnInstall.Add_Click({ Start-SetupRun })
 $btnDryRun.Add_Click({ Start-SetupRun -IsDryRun })
 
+$btnSelfUpdate.Add_Click({
+    if ($script:ActiveProcess) { return }
+    $statusBadge.Text = $strings.UpdatingBadge
+    $statusPill.Background = $brushConverter.ConvertFromString("#0E2A47")
+    $statusBadge.Foreground = $brushConverter.ConvertFromString("#22D3EE")
+    $logBox.AppendText("[STEP] Checking for Kernel Tech Installer updates (git pull --ff-only origin main)...`r`n")
+    $logBox.ScrollToEnd()
+
+    $res = Invoke-InstallerSelfUpdate -RepoRoot $repoRoot -Branch "main" -TimeoutSeconds 8
+    $logBox.AppendText("[$($res.Status)] $($res.Message)`r`n")
+    $logBox.ScrollToEnd()
+    $progressLabel.Text = $res.Message
+    if ($res.Updated) {
+        $statusBadge.Text = "Updated"
+        $statusPill.Background = $brushConverter.ConvertFromString("#064E3B")
+        $statusBadge.Foreground = $brushConverter.ConvertFromString("#34D399")
+    } else {
+        $statusBadge.Text = "Ready"
+        $statusPill.Background = $brushConverter.ConvertFromString("#064E3B")
+        $statusBadge.Foreground = $brushConverter.ConvertFromString("#34D399")
+    }
+})
+
 $btnCopyCmds.Add_Click({
     $cmds = "flutter create --offline my_app`r`ncd my_app`r`nflutter build apk --debug --no-pub"
     [System.Windows.Clipboard]::SetText($cmds)
@@ -380,8 +461,8 @@ $window.Add_Closing({
     param($s, $e)
     if ($script:ActiveProcess -and -not $script:ActiveProcess.HasExited) {
         $choice = [System.Windows.MessageBox]::Show(
-            "Installation is currently in progress. Stop and close?",
-            "Universal Flutter Installer",
+            "An operation is currently running. Stop all background tasks and close?",
+            "Kernel Tech — Flutter Environment Installer",
             [System.Windows.MessageBoxButton]::YesNo,
             [System.Windows.MessageBoxImage]::Warning
         )
@@ -389,12 +470,29 @@ $window.Add_Closing({
             $e.Cancel = $true
             return
         }
-        try { $script:ActiveProcess.Kill() } catch { }
+        Stop-ProcessTree -ProcessId $script:ActiveProcess.Id
+        $script:ActiveProcess = $null
     }
     $script:Timer.Stop()
     foreach ($evName in $script:ActiveEventNames) {
         Unregister-Event -SourceIdentifier $evName -ErrorAction SilentlyContinue
     }
+    $script:ActiveEventNames = @()
 })
 
-$window.ShowDialog() | Out-Null
+try {
+    $window.ShowDialog() | Out-Null
+} finally {
+    if ($script:ActiveProcess -and -not $script:ActiveProcess.HasExited) {
+        Stop-ProcessTree -ProcessId $script:ActiveProcess.Id
+    }
+    if ($script:Timer) { $script:Timer.Stop() }
+    foreach ($evName in $script:ActiveEventNames) {
+        Unregister-Event -SourceIdentifier $evName -ErrorAction SilentlyContinue
+    }
+    if ($script:InstanceMutex -and $script:OwnsMutex) {
+        try { $script:InstanceMutex.ReleaseMutex() } catch { }
+        try { $script:InstanceMutex.Dispose() } catch { }
+    }
+}
+exit 0

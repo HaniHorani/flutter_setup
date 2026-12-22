@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Universal Flutter Installer"
-        Height="800" Width="920" MinHeight="740" MinWidth="820"
+        Title="Kernel Tech — Flutter Environment Installer"
+        Height="810" Width="940" MinHeight="750" MinWidth="840"
         WindowStartupLocation="CenterScreen"
-        Background="#0B1120" Foreground="#F8FAFC" FontFamily="Segoe UI"
+        Background="#080D1A" Foreground="#F8FAFC" FontFamily="Segoe UI"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Window.Resources>
-        <!-- Dark Thin ScrollBar Style (matches dark slate theme) -->
+        <!-- Dark Thin ScrollBar Style -->
         <Style TargetType="ScrollBar">
             <Setter Property="Background" Value="#0F172A"/>
             <Setter Property="Width" Value="8"/>
@@ -41,7 +41,7 @@
             </Setter>
         </Style>
 
-        <!-- Modern Custom RadioButton (unambiguous single-select for Installation Source) -->
+        <!-- Modern Custom RadioButton -->
         <Style TargetType="RadioButton">
             <Setter Property="Foreground" Value="#E2E8F0"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -53,15 +53,15 @@
                     <ControlTemplate TargetType="RadioButton">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
                             <Border x:Name="Outer" Width="16" Height="16" CornerRadius="8"
-                                    Background="#0B1120" BorderBrush="#475569" BorderThickness="1.5"
+                                    Background="#080D1A" BorderBrush="#475569" BorderThickness="1.5"
                                     VerticalAlignment="Center" Margin="0,0,9,0">
-                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#0EA5E9" Visibility="Collapsed"/>
+                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#22D3EE" Visibility="Collapsed"/>
                             </Border>
                             <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
                         </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Outer" Property="BorderBrush" Value="#0EA5E9"/>
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="#22D3EE"/>
                                 <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -85,7 +85,7 @@
                     <ControlTemplate TargetType="CheckBox">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
                             <Border x:Name="Box" Width="16" Height="16" CornerRadius="4"
-                                    Background="#0B1120" BorderBrush="#475569" BorderThickness="1.5"
+                                    Background="#080D1A" BorderBrush="#475569" BorderThickness="1.5"
                                     VerticalAlignment="Center" Margin="0,0,9,0">
                                 <Path x:Name="Tick" Data="M 3,8 L 6.5,11.5 L 13,4.5"
                                       Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -96,7 +96,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Box" Property="Background" Value="#0EA5E9"/>
-                                <Setter TargetName="Box" Property="BorderBrush" Value="#0EA5E9"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#22D3EE"/>
                                 <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -112,30 +112,35 @@
             </Setter>
         </Style>
 
-        <!-- Rounded Primary Button -->
+        <!-- Gradient Primary CTA Button (Kernel Tech cyan-to-sky gradient) -->
         <Style TargetType="Button" x:Key="PrimaryBtn">
-            <Setter Property="Background" Value="#0EA5E9"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="13.5"/>
-            <Setter Property="Padding" Value="22,9"/>
+            <Setter Property="Padding" Value="20,9"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#0284C7" Offset="0.0"/>
+                                    <GradientStop Color="#06B6D4" Offset="1.0"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#0284C7"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#0369A1"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -145,26 +150,26 @@
 
         <!-- Rounded Secondary Button -->
         <Style TargetType="Button" x:Key="SecondaryBtn">
-            <Setter Property="Background" Value="#1E293B"/>
+            <Setter Property="Background" Value="#131C31"/>
             <Setter Property="Foreground" Value="#E2E8F0"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="Medium"/>
-            <Setter Property="Padding" Value="13,7"/>
+            <Setter Property="Padding" Value="12,7"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#263552" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#334155"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#475569"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#1E2D4A"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#0F172A"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#0B1120"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
@@ -177,8 +182,8 @@
 
         <!-- Pill Preset Button -->
         <Style TargetType="Button" x:Key="PresetBtn">
-            <Setter Property="Background" Value="#0F172A"/>
-            <Setter Property="Foreground" Value="#38BDF8"/>
+            <Setter Property="Background" Value="#0A1224"/>
+            <Setter Property="Foreground" Value="#22D3EE"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Padding" Value="10,4"/>
@@ -188,13 +193,13 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#334155" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="#243554" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#1E3A5F"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#153252"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#22D3EE"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -204,13 +209,13 @@
 
         <!-- Clean Rounded TextBox -->
         <Style TargetType="TextBox" x:Key="InputBox">
-            <Setter Property="Background" Value="#0B1120"/>
+            <Setter Property="Background" Value="#080D1A"/>
             <Setter Property="Foreground" Value="#F1F5F9"/>
-            <Setter Property="BorderBrush" Value="#334155"/>
+            <Setter Property="BorderBrush" Value="#263552"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="8,5"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="CaretBrush" Value="#38BDF8"/>
+            <Setter Property="CaretBrush" Value="#22D3EE"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
     </Window.Resources>
@@ -225,26 +230,54 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Header -->
-        <Border Grid.Row="0" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,12">
+        <!-- Branded Header (Kernel Tech Emblem + Flutter Vector Logo + Machine Status) -->
+        <Border Grid.Row="0" BorderBrush="#1E3557" BorderThickness="1" CornerRadius="12" Padding="16,13" Margin="0,0,0,12">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#111B33" Offset="0.0"/>
+                    <GradientStop Color="#0D1528" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.Background>
             <DockPanel>
-                <StackPanel DockPanel.Dock="Left">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="8" Height="22" CornerRadius="4" Background="#0EA5E9" Margin="0,0,10,0"/>
-                        <TextBlock Text="Universal Flutter Installer" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC"/>
+                <!-- Left: Kernel Tech Rounded Brand Logo -->
+                <Border x:Name="BrandLogoFrame" DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="11"
+                        BorderBrush="#22D3EE" BorderThickness="1.2" Margin="0,0,14,0" VerticalAlignment="Center"
+                        Background="#0A0F24"/>
+
+                <!-- Right: Environment Summary + Crisp Flutter Vector Logo -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                        <TextBlock x:Name="EnvInfoText" FontSize="11.5" FontWeight="Medium" Foreground="#CBD5E1" TextAlignment="Right"/>
+                        <TextBlock x:Name="PathInfoText" FontSize="11" Foreground="#64748B" TextAlignment="Right" Margin="0,3,0,0"/>
                     </StackPanel>
-                    <TextBlock Text="Complete Flutter &amp; Android development environment — ready for offline APK builds"
-                               FontSize="12" Foreground="#94A3B8" Margin="18,3,0,0"/>
+                    <!-- Official Flutter Ribbon Vector Emblem -->
+                    <Border Background="#0B162C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="9" Width="38" Height="38" Padding="7">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas Width="24" Height="24">
+                                <Polygon Points="14.3,2 4.3,12 7.4,15.1 20.5,2" Fill="#54C5F8"/>
+                                <Polygon Points="14.3,11.2 8.9,16.6 12,19.7 20.5,11.2" Fill="#29B6F6"/>
+                                <Polygon Points="12,19.7 14.3,22 20.5,22 15.1,16.6" Fill="#01579B"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock x:Name="EnvInfoText" FontSize="11.5" FontWeight="Medium" Foreground="#CBD5E1" TextAlignment="Right"/>
-                    <TextBlock x:Name="PathInfoText" FontSize="11" Foreground="#64748B" TextAlignment="Right" Margin="0,3,0,0"/>
+
+                <!-- Center: Title + Kernel Tech Pill + Expressive Subtitle -->
+                <StackPanel VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Flutter Environment Installer" FontSize="19.5" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+                        <Border Background="#0E2A47" BorderBrush="#22D3EE" BorderThickness="1" CornerRadius="9" Padding="8,2" Margin="10,1,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="KERNEL TECH" FontSize="9.5" FontWeight="Bold" Foreground="#22D3EE"/>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Text="One-click offline Flutter, Android SDK, Gradle &amp; IDE provisioning for Windows"
+                               FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- Installation Source (RadioButtons) & Existing Tool Handling -->
-        <Border Grid.Row="1" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
+        <!-- Package Source & Existing Installations -->
+        <Border Grid.Row="1" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -254,28 +287,28 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="INSTALLATION SOURCE" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,5"/>
-                        <RadioButton x:Name="ChkOffline" GroupName="InstallSource" Content="Fast Offline Install (local packages, no internet/VPN)"/>
-                        <RadioButton x:Name="ChkCheckUpdates" GroupName="InstallSource" Content="Check Online Updates (requires internet / VPN)"/>
+                        <TextBlock Text="PACKAGE SOURCE" FontSize="10.5" FontWeight="Bold" Foreground="#22D3EE" Margin="0,0,0,5"/>
+                        <RadioButton x:Name="ChkOffline" GroupName="InstallSource" Content="Use Local Offline Kit (Fast — no internet or VPN needed)"/>
+                        <RadioButton x:Name="ChkCheckUpdates" GroupName="InstallSource" Content="Check Online for Newer Releases (Requires internet / VPN)"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="EXISTING INSTALLATIONS" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,5"/>
-                        <CheckBox x:Name="ChkUpdate" Content="Auto-update older versions (-Update)"/>
-                        <CheckBox x:Name="ChkForce" Content="Force reinstall / replace existing (-Force)" ToolTip="Safely replaces existing Flutter/tools with automatic backup and rollback"/>
+                        <TextBlock Text="EXISTING TOOLS" FontSize="10.5" FontWeight="Bold" Foreground="#22D3EE" Margin="0,0,0,5"/>
+                        <CheckBox x:Name="ChkUpdate" Content="Upgrade Outdated Tools Automatically (-Update)"/>
+                        <CheckBox x:Name="ChkForce" Content="Force Clean Reinstall with Safe Backup (-Force)" ToolTip="Replaces existing tools safely using atomic staging and automatic rollback"/>
                     </StackPanel>
                 </Grid>
 
-                <Border Background="#0F172A" CornerRadius="6" Padding="10,6" Margin="0,8,0,0">
-                    <TextBlock Text="Note: A 'Network resources' warning in flutter doctor is completely normal without internet or VPN and does not affect offline APK builds."
+                <Border Background="#0B1222" BorderBrush="#1A2742" BorderThickness="1" CornerRadius="6" Padding="10,6" Margin="0,8,0,0">
+                    <TextBlock Text="Offline Ready: A 'Network resources' notice in flutter doctor is expected without VPN and never blocks local APK builds."
                                FontSize="11" Foreground="#94A3B8" TextWrapping="Wrap"/>
                 </Border>
             </StackPanel>
         </Border>
 
         <!-- Collapsible Advanced Options -->
-        <Border Grid.Row="2" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="8" Padding="14,7" Margin="0,0,0,10">
-            <Expander Header="Advanced Options (Custom Paths, PATH Scope, SDK Mode)" Foreground="#CBD5E1" FontSize="12" FontWeight="Medium" IsExpanded="False" FocusVisualStyle="{x:Null}">
+        <Border Grid.Row="2" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="8" Padding="14,7" Margin="0,0,0,10">
+            <Expander Header="Advanced Configuration (Custom Directories, PATH Scope, SDK Strategy)" Foreground="#CBD5E1" FontSize="12" FontWeight="Medium" IsExpanded="False" FocusVisualStyle="{x:Null}">
                 <Grid Margin="0,10,0,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -319,20 +352,20 @@
         <!-- Main Body: Components + Live Log -->
         <Grid Grid.Row="3" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="365"/>
+                <ColumnDefinition Width="370"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Components Card -->
-            <Border Grid.Column="0" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="10" Padding="14,12">
+            <Border Grid.Column="0" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="14,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
-                        <TextBlock Text="COMPONENTS" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,8"/>
+                        <TextBlock Text="COMPONENTS TO INSTALL" FontSize="10.5" FontWeight="Bold" Foreground="#22D3EE" Margin="0,0,0,8"/>
                         <WrapPanel Margin="0,0,0,6">
-                            <Button x:Name="BtnPresetAll" Content="Full Setup" Style="{StaticResource PresetBtn}"/>
+                            <Button x:Name="BtnPresetAll" Content="Full Suite" Style="{StaticResource PresetBtn}"/>
                             <Button x:Name="BtnPresetNoEmu" Content="No Emulator" Style="{StaticResource PresetBtn}"/>
-                            <Button x:Name="BtnPresetLite" Content="VS Code Only" Style="{StaticResource PresetBtn}"/>
+                            <Button x:Name="BtnPresetLite" Content="Lightweight (VS Code)" Style="{StaticResource PresetBtn}"/>
                         </WrapPanel>
                     </StackPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -342,15 +375,15 @@
             </Border>
 
             <!-- Live Log Card -->
-            <Border Grid.Column="2" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="10" Padding="15">
+            <Border Grid.Column="2" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="14,12">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock Text="LIVE OUTPUT LOG" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" VerticalAlignment="Center"/>
+                        <TextBlock Text="LIVE INSTALLATION LOG" FontSize="10.5" FontWeight="Bold" Foreground="#22D3EE" VerticalAlignment="Center"/>
                         <Border x:Name="StatusPill" HorizontalAlignment="Right" Background="#064E3B" CornerRadius="10" Padding="10,2">
                             <TextBlock x:Name="StatusBadge" Text="Ready" FontSize="11" FontWeight="SemiBold" Foreground="#34D399"/>
                         </Border>
                     </DockPanel>
-                    <Border Background="#0B1120" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6">
+                    <Border Background="#080D1A" BorderBrush="#1A2742" BorderThickness="1" CornerRadius="6">
                         <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="NoWrap"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                  Background="Transparent" Foreground="#CBD5E1" BorderThickness="0" Padding="10"
@@ -361,13 +394,13 @@
         </Grid>
 
         <!-- Progress Bar -->
-        <Border Grid.Row="4" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+        <Border Grid.Row="4" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
             <StackPanel>
                 <DockPanel Margin="0,0,0,6">
-                    <TextBlock x:Name="ProgressLabel" Text="Ready. Click 'Dry Run' to preview the plan or 'Install Flutter' to begin." FontSize="12" Foreground="#CBD5E1"/>
-                    <TextBlock x:Name="ProgressPct" Text="0%" HorizontalAlignment="Right" FontSize="12" FontWeight="Bold" Foreground="#38BDF8"/>
+                    <TextBlock x:Name="ProgressLabel" Text="Ready. Click 'Preview Plan' to verify your setup or 'Start Installation' to begin." FontSize="12" Foreground="#CBD5E1"/>
+                    <TextBlock x:Name="ProgressPct" Text="0%" HorizontalAlignment="Right" FontSize="12" FontWeight="Bold" Foreground="#22D3EE"/>
                 </DockPanel>
-                <ProgressBar x:Name="MainProgress" Height="8" Minimum="0" Maximum="100" Value="0" Background="#1E293B" Foreground="#0EA5E9" BorderThickness="0"/>
+                <ProgressBar x:Name="MainProgress" Height="8" Minimum="0" Maximum="100" Value="0" Background="#1E293B" Foreground="#22D3EE" BorderThickness="0"/>
             </StackPanel>
         </Border>
 
@@ -376,10 +409,22 @@
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                 <Button x:Name="BtnCopyCmds" Content="Copy Offline Commands" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0"/>
                 <Button x:Name="BtnOpenLogs" Content="Open Logs" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0"/>
-                <Button x:Name="BtnDryRun" Content="Dry Run (Preview)" Style="{StaticResource SecondaryBtn}"/>
+                <Button x:Name="BtnSelfUpdate" Content="Check App Update" Style="{StaticResource SecondaryBtn}" Margin="0,0,8,0" ToolTip="Safely pulls latest installer improvements from origin/main (git pull --ff-only)"/>
+                <Button x:Name="BtnDryRun" Content="Preview Plan" Style="{StaticResource SecondaryBtn}"/>
             </StackPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="BtnInstall" Content="Install Flutter" Style="{StaticResource PrimaryBtn}"/>
+                <Button x:Name="BtnInstall" Style="{StaticResource PrimaryBtn}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Viewbox Width="16" Height="16" Margin="0,0,8,0">
+                            <Canvas Width="24" Height="24">
+                                <Polygon Points="14.3,2 4.3,12 7.4,15.1 20.5,2" Fill="#FFFFFF"/>
+                                <Polygon Points="14.3,11.2 8.9,16.6 12,19.7 20.5,11.2" Fill="#E0F2FE"/>
+                                <Polygon Points="12,19.7 14.3,22 20.5,22 15.1,16.6" Fill="#BAE6FD"/>
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="Start Installation" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </DockPanel>
     </Grid>
