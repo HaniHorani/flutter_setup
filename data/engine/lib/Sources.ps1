@@ -142,7 +142,14 @@ function Get-OnlineReleaseInfo {
             }
 
             "AndroidSdk" {
-                $xmlText = Invoke-QuickWebString -Url "https://dl.google.com/android/repository/repository2-3.xml" -TimeoutSeconds $TimeoutSeconds
+                $xmlText = $null
+                foreach ($repoFile in @("repository2-4.xml", "repository2-3.xml")) {
+                    try {
+                        $xmlText = Invoke-QuickWebString -Url "https://dl.google.com/android/repository/$repoFile" -TimeoutSeconds $TimeoutSeconds
+                        if ($xmlText) { break }
+                    } catch { continue }
+                }
+                if (-not $xmlText) { return $null }
                 [xml]$xml = $xmlText
                 $pkgs = $xml.SelectNodes("//*[local-name()='remotePackage' and @path='cmdline-tools;latest']")
                 foreach ($pkg in $pkgs) {

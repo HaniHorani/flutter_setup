@@ -7,7 +7,73 @@
         Background="#0B1120" Foreground="#F8FAFC" FontFamily="Segoe UI"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Window.Resources>
-        <!-- Modern Custom CheckBox (no dotted focus box, rounded dark box, Flutter blue tick) -->
+        <!-- Dark Thin ScrollBar Style (matches dark slate theme) -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="#0F172A"/>
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="MinWidth" Value="8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid x:Name="GridRoot" Background="{TemplateBinding Background}">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border Background="#334155" CornerRadius="4" Margin="1"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter Property="Height" Value="8"/>
+                                <Setter Property="MinHeight" Value="8"/>
+                                <Setter Property="Width" Value="Auto"/>
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Modern Custom RadioButton (unambiguous single-select for Installation Source) -->
+        <Style TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Margin" Value="0,3,0,3"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
+                            <Border x:Name="Outer" Width="16" Height="16" CornerRadius="8"
+                                    Background="#0B1120" BorderBrush="#475569" BorderThickness="1.5"
+                                    VerticalAlignment="Center" Margin="0,0,9,0">
+                                <Ellipse x:Name="Dot" Width="8" Height="8" Fill="#0EA5E9" Visibility="Collapsed"/>
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="#0EA5E9"/>
+                                <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="#38BDF8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Modern Custom CheckBox -->
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="#E2E8F0"/>
             <Setter Property="FontSize" Value="12.5"/>
@@ -177,7 +243,7 @@
             </DockPanel>
         </Border>
 
-        <!-- Installation Source & Existing Tool Handling -->
+        <!-- Installation Source (RadioButtons) & Existing Tool Handling -->
         <Border Grid.Row="1" Background="#151E32" BorderBrush="#24324B" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
             <StackPanel>
                 <Grid>
@@ -189,8 +255,8 @@
 
                     <StackPanel Grid.Column="0">
                         <TextBlock Text="INSTALLATION SOURCE" FontSize="10.5" FontWeight="Bold" Foreground="#38BDF8" Margin="0,0,0,5"/>
-                        <CheckBox x:Name="ChkOffline" Content="Fast Offline Install (local packages, no internet/VPN)"/>
-                        <CheckBox x:Name="ChkCheckUpdates" Content="Check Online Updates (requires internet / VPN)"/>
+                        <RadioButton x:Name="ChkOffline" GroupName="InstallSource" Content="Fast Offline Install (local packages, no internet/VPN)"/>
+                        <RadioButton x:Name="ChkCheckUpdates" GroupName="InstallSource" Content="Check Online Updates (requires internet / VPN)"/>
                     </StackPanel>
 
                     <StackPanel Grid.Column="2">
@@ -215,9 +281,10 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="120"/>
+                        <ColumnDefinition Width="115"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
@@ -232,16 +299,19 @@
 
                     <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,2,0,0">
                         <TextBlock Text="PATH Scope:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="CmbPathScope" Width="195" Margin="0,0,24,0" SelectedIndex="0" FontSize="12">
+                        <ComboBox x:Name="CmbPathScope" Width="210" Margin="0,0,22,0" SelectedIndex="0" FontSize="12">
                             <ComboBoxItem Content="User (Current user, no admin)"/>
                             <ComboBoxItem Content="Machine (System-wide, admin)"/>
                         </ComboBox>
                         <TextBlock Text="SDK Mode:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="CmbMode" Width="215" SelectedIndex="0" FontSize="12">
-                            <ComboBoxItem Content="Offline (Extract local SDK &amp; Gradle)"/>
-                            <ComboBoxItem Content="Official (Manage via Android Studio)"/>
+                        <ComboBox x:Name="CmbMode" Width="235" SelectedIndex="0" FontSize="12">
+                            <ComboBoxItem Content="Offline (Local SDK &amp; Gradle)"/>
+                            <ComboBoxItem Content="Official (Android Studio SDK)"/>
                         </ComboBox>
                     </StackPanel>
+
+                    <TextBlock x:Name="ValidationBanner" Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="3"
+                               Foreground="#FCA5A5" FontSize="11.5" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"/>
                 </Grid>
             </Expander>
         </Border>
@@ -281,7 +351,8 @@
                         </Border>
                     </DockPanel>
                     <Border Background="#0B1120" BorderBrush="#1E293B" BorderThickness="1" CornerRadius="6">
-                        <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                        <TextBox x:Name="LogBox" IsReadOnly="True" TextWrapping="NoWrap"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                                  Background="Transparent" Foreground="#CBD5E1" BorderThickness="0" Padding="10"
                                  FontFamily="Consolas" FontSize="11.5" AcceptsReturn="True" FocusVisualStyle="{x:Null}"/>
                     </Border>

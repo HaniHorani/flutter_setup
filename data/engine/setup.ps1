@@ -186,7 +186,22 @@ try {
         Write-SetupLog -Message "ARM64 Windows detected - x64 packages will run under Windows emulation." -Level WARN
     }
 
-    # 2. Elevation & safe paths
+    # 2. Validate custom path arguments upfront before doing any work
+    foreach ($pair in @(
+        @{ Label = "FlutterRoot";    Val = $FlutterRoot },
+        @{ Label = "AndroidSdkRoot"; Val = $AndroidSdkRoot }
+    )) {
+        $valRes = Test-ValidInstallPath -Path $pair.Val
+        if (-not $valRes.Valid) {
+            Write-SetupLog -Message "Invalid -$($pair.Label) '$($pair.Val)': $($valRes.Error)" -Level FAIL
+            throw "Invalid -$($pair.Label): $($valRes.Error)"
+        }
+        if ($valRes.Warning) {
+            Write-SetupLog -Message "-$($pair.Label) warning: $($valRes.Warning)" -Level WARN
+        }
+    }
+
+    # 3. Elevation & safe paths
     $elevationType = Get-UserElevationType
     $paths = Get-SafeInstallPaths -CustomFlutterRoot $FlutterRoot -CustomAndroidSdkRoot $AndroidSdkRoot
     if ($paths.Redirected) {

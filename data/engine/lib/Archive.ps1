@@ -106,12 +106,32 @@ function Find-ExtractorTool {
     return $null
 }
 
+function Get-WinRARExitCodeMeaning {
+    param([int]$ExitCode)
+    switch ($ExitCode) {
+        0   { return "Success" }
+        1   { return "Non-fatal warning" }
+        2   { return "Fatal error" }
+        3   { return "CRC / archive corruption error" }
+        5   { return "Disk write error (check free space or permissions)" }
+        6   { return "File open error (file may be locked by another program)" }
+        8   { return "Not enough memory" }
+        9   { return "File create error" }
+        11  { return "Wrong password" }
+        13  { return "Corrupt or invalid archive file" }
+        255 { return "User cancelled or locked file aborted extraction" }
+        default { return "Unknown WinRAR error" }
+    }
+}
+
 function Get-WinRARErrorLogSummary {
     param([string]$ErrorLogPath)
     if ([string]::IsNullOrWhiteSpace($ErrorLogPath) -or -not (Test-Path $ErrorLogPath)) { return "" }
     try {
-        $lines = Get-Content -Path $ErrorLogPath -ErrorAction SilentlyContinue | Select-Object -Last 10
-        return ($lines -join " | ")
+        $lines = Get-Content -Path $ErrorLogPath -ErrorAction SilentlyContinue |
+            Where-Object { $_ -notmatch '-ilog' } |
+            Select-Object -Last 10
+        return ($lines -join " | ").Trim()
     } catch {
         return ""
     }
@@ -205,6 +225,9 @@ function Expand-ArchiveAtomic {
         if ($procRes.ExitCode -lt 0 -or $procRes.ExitCode -gt 1) {
             $detail = Get-WinRARErrorLogSummary -ErrorLogPath $errLog
             if ([string]::IsNullOrWhiteSpace($detail)) { $detail = $procRes.StdErr }
+            if ([string]::IsNullOrWhiteSpace($detail) -and $Extractor.Type -eq "WinRAR") {
+                $detail = Get-WinRARExitCodeMeaning -ExitCode $procRes.ExitCode
+            }
             return [PSCustomObject]@{
                 Success  = $false
                 ExitCode = $procRes.ExitCode

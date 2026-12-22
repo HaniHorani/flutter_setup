@@ -38,9 +38,31 @@ Describe "lib/Common.ps1" {
             Test-IsSafePath -Path $arabic | Should Be $false
         }
 
-        It "returns false for empty or whitespace path" {
+        It "returns false for empty, whitespace, or illegal Windows path characters" {
             Test-IsSafePath -Path "" | Should Be $false
             Test-IsSafePath -Path "   " | Should Be $false
+            Test-IsSafePath -Path 'C:\bad"quote' | Should Be $false
+            Test-IsSafePath -Path 'C:\bad<path>|x' | Should Be $false
+            Test-IsSafePath -Path 'C:\bad*star?q' | Should Be $false
+        }
+    }
+
+    Context "Test-ValidInstallPath" {
+        It "rejects quotes, illegal chars, relative paths, and overly long paths" {
+            (Test-ValidInstallPath -Path 'C:\bad"quote').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\bad<path>|x').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'relative\path').Valid | Should Be $false
+            (Test-ValidInstallPath -Path ("C:\" + ("a" * 200))).Valid | Should Be $false
+        }
+
+        It "accepts clean drive paths and emits a warning for spaces or Arabic" {
+            $ok = Test-ValidInstallPath -Path "C:\src\flutter"
+            $ok.Valid | Should Be $true
+            $ok.Warning | Should Be ""
+
+            $sp = Test-ValidInstallPath -Path "C:\Users\John Doe\dev"
+            $sp.Valid | Should Be $true
+            $sp.Warning | Should Not BeNullOrEmpty
         }
     }
 
@@ -56,6 +78,12 @@ Describe "lib/Common.ps1" {
         It "handles version prefixes and suffixes" {
             Compare-SemanticVersion -Left "v3.41.6-stable" -Right "3.41.6" | Should Be 0
             Compare-SemanticVersion -Left "3.9.0" -Right "3.10.0" | Should Be -1
+        }
+
+        It "handles empty strings and single-segment version numbers safely" {
+            Compare-SemanticVersion -Left "" -Right "1.0.0" | Should Be -1
+            Compare-SemanticVersion -Left "10" -Right "2" | Should Be 1
+            Compare-SemanticVersion -Left "abc" -Right "def" | Should Be 0
         }
     }
 

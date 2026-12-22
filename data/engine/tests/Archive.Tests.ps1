@@ -128,4 +128,14 @@ Describe "lib/Archive.ps1" {
             Test-Path (Join-Path $dest "user_keep.txt") | Should Be $true
         }
     }
+
+    Context "WinRAR error log filtering & exit code descriptions" {
+        It "strips unregistered -ilog notices and maps exit codes to readable descriptions" {
+            $fakeErr = Join-Path $TestDrive "wr.log"
+            Set-Content -Path $fakeErr -Value "12/22/2026 -ilog: registered version only"
+            Get-WinRARErrorLogSummary -ErrorLogPath $fakeErr | Should Be ""
+            Get-WinRARExitCodeMeaning -ExitCode 13 | Should Match "Corrupt"
+            Get-WinRARExitCodeMeaning -ExitCode 255 | Should Match "locked"
+        }
+    }
 }

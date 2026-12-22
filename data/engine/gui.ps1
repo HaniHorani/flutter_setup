@@ -73,6 +73,7 @@ $btnInstall       = $window.FindName("BtnInstall")
 $btnDryRun        = $window.FindName("BtnDryRun")
 $btnCopyCmds      = $window.FindName("BtnCopyCmds")
 $btnOpenLogs      = $window.FindName("BtnOpenLogs")
+$validationBanner = $window.FindName("ValidationBanner")
 
 $brushConverter = New-Object System.Windows.Media.BrushConverter
 $pkgLabel = if ($hasLocalFlutter) { "Local Kit Ready" } else { "Online Needed" }
@@ -81,11 +82,9 @@ $pathInfoText.Text = "Target: $($paths.FlutterRoot)\flutter"
 $txtFlutterRoot.Text = $paths.FlutterRoot
 $txtSdkRoot.Text = $paths.AndroidSdkRoot
 
-# Default to fast Offline mode when local kit is present
+# Default to fast Offline mode when local kit is present (RadioButton group guarantees mutual exclusivity)
 $chkOffline.IsChecked = $hasLocalFlutter
 $chkUpdates.IsChecked = (-not $hasLocalFlutter)
-$chkOffline.Add_Checked({ $chkUpdates.IsChecked = $false })
-$chkUpdates.Add_Checked({ $chkOffline.IsChecked = $false })
 
 # Folder browse dialogs
 $btnBrowseFlutter.Add_Click({
@@ -198,6 +197,7 @@ $btnPresetLite.Add_Click({
 
 # Async process runner with live log streaming
 $script:ActiveProcess = $null
+$script:ActiveRunIsDryRun = $false
 $script:ActiveEventNames = @()
 $script:OutputQueue = [System.Collections.Concurrent.ConcurrentQueue[string]]::new()
 $script:Timer = New-Object System.Windows.Threading.DispatcherTimer
@@ -236,10 +236,17 @@ $script:Timer.Add_Tick({
         if ($code -eq 0) {
             $mainProgress.Value = 100
             $progressPct.Text = "100%"
-            $progressLabel.Text = $strings.DoneLabel
-            $statusBadge.Text = $strings.DoneBadge
-            $statusPill.Background = $brushConverter.ConvertFromString("#064E3B")
-            $statusBadge.Foreground = $brushConverter.ConvertFromString("#34D399")
+            if ($script:ActiveRunIsDryRun) {
+                $progressLabel.Text = $strings.DryRunDoneLabel
+                $statusBadge.Text = $strings.DryRunDoneBadge
+                $statusPill.Background = $brushConverter.ConvertFromString("#1E3A5F")
+                $statusBadge.Foreground = $brushConverter.ConvertFromString("#38BDF8")
+            } else {
+                $progressLabel.Text = $strings.DoneLabel
+                $statusBadge.Text = $strings.DoneBadge
+                $statusPill.Background = $brushConverter.ConvertFromString("#064E3B")
+                $statusBadge.Foreground = $brushConverter.ConvertFromString("#34D399")
+            }
         } else {
             $progressLabel.Text = ($strings.ErrLabel -f $code)
             $statusBadge.Text = $strings.ErrBadge
@@ -253,6 +260,34 @@ function Start-SetupRun {
     param([switch]$IsDryRun)
     if ($script:ActiveProcess) { return }
 
+    # Upfront input validation before spawning setup.ps1
+    $validationBanner.Visibility = [System.Windows.Visibility]::Collapsed
+    $validationBanner.Text = ""
+    foreach ($field in @(
+        @{ Label = "Flutter Root"; Text = $txtFlutterRoot.Text },
+        @{ Label = "Android SDK";  Text = $txtSdkRoot.Text }
+    )) {
+        $vRes = Test-ValidInstallPath -Path $field.Text
+        if (-not $vRes.Valid) {
+            $msg = "$($field.Label): $($vRes.Error)"
+            $validationBanner.Text = $msg
+            $validationBanner.Foreground = $brushConverter.ConvertFromString("#FCA5A5")
+            $validationBanner.Visibility = [System.Windows.Visibility]::Visible
+            $progressLabel.Text = $msg
+            $statusBadge.Text = $strings.InvalidInputBadge
+            $statusPill.Background = $brushConverter.ConvertFromString("#7F1D1D")
+            $statusBadge.Foreground = $brushConverter.ConvertFromString("#FCA5A5")
+            $logBox.Text = "[FAIL] $msg`r`n"
+            return
+        }
+        if ($vRes.Warning) {
+            $validationBanner.Text = "$($field.Label) warning: $($vRes.Warning)"
+            $validationBanner.Foreground = $brushConverter.ConvertFromString("#FCD34D")
+            $validationBanner.Visibility = [System.Windows.Visibility]::Visible
+        }
+    }
+
+    $script:ActiveRunIsDryRun = $IsDryRun.IsPresent
     $logBox.Clear()
     $mainProgress.Value = 5
     $progressPct.Text = "5%"

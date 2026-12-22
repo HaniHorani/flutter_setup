@@ -84,14 +84,50 @@ function Test-IsSafePath {
     if ($Path -match '\s') { return $false }
     # Require pure printable ASCII (0x21..0x7E)
     if ($Path -match '[^\x21-\x7E]') { return $false }
+    # Reject illegal Windows path characters: " < > | * ?
+    if ($Path -match '["<>|\*\?]') { return $false }
     return $true
 }
 
+function Test-ValidInstallPath {
+    <#
+    .SYNOPSIS
+        Validates a custom user-supplied Windows install directory path.
+        Rejects relative paths, illegal characters (" < > | * ?), multiline strings,
+        and non-drive paths; warns when path has spaces or non-ASCII characters.
+    #>
+    param(
+        [AllowEmptyString()]
+        [string]$Path
+    )
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return [PSCustomObject]@{ Valid = $true; Warning = ""; Error = "" } # Empty = use safe default
+    }
+    $trimmed = $Path.Trim()
+    if ($trimmed -match '[\r\n]') {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path cannot contain line breaks." }
+    }
+    if ($trimmed -match '["<>|\*\?]') {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path contains illegal Windows characters (`" < > | * ?)." }
+    }
+    if ($trimmed -notmatch '^[A-Za-z]:\\') {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path must be an absolute Windows drive path (e.g. C:\src)." }
+    }
+    if ($trimmed.Length -gt 180) {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path is too long (> 180 chars); Flutter/Gradle builds may fail." }
+    }
+    $warn = ""
+    if (-not (Test-IsSafePath -Path $trimmed)) {
+        $warn = "Path contains spaces or non-ASCII characters; Flutter/Android SDK tools work best in a clean ASCII path like C:\src."
+    }
+    return [PSCustomObject]@{ Valid = $true; Warning = $warn; Error = "" }
+}
+
 function ConvertTo-VersionParts {
-    param([string]$VersionString)
+    param([AllowEmptyString()][string]$VersionString)
     if ([string]::IsNullOrWhiteSpace($VersionString)) { return @() }
     $clean = $VersionString.Trim()
-    if ($clean -match '(\d+(?:\.\d+){1,3})') {
+    if ($clean -match '(\d+(?:\.\d+){0,3})') {
         $numPart = $Matches[1]
         return @($numPart -split '\.' | ForEach-Object { [int]$_ })
     }
@@ -100,8 +136,8 @@ function ConvertTo-VersionParts {
 
 function Compare-SemanticVersion {
     param(
-        [Parameter(Mandatory = $true)][string]$Left,
-        [Parameter(Mandatory = $true)][string]$Right
+        [AllowEmptyString()][string]$Left = "",
+        [AllowEmptyString()][string]$Right = ""
     )
     $lParts = @(ConvertTo-VersionParts -VersionString $Left)
     $rParts = @(ConvertTo-VersionParts -VersionString $Right)

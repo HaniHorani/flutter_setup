@@ -7,8 +7,11 @@
   "Summary": "Running final verification and flutter doctor...",
   "DoneLabel": "Completed successfully! Open a new terminal and run: flutter create --offline my_app",
   "DoneBadge": "Completed",
+  "DryRunDoneLabel": "Dry run finished - preview only, no files or settings were changed.",
+  "DryRunDoneBadge": "Preview Done",
   "ErrLabel": "Finished with errors (exit code {0}) - review the log above.",
   "ErrBadge": "Failed",
+  "InvalidInputBadge": "Invalid Input",
   "DryRunBadge": "Previewing...",
   "InstallingBadge": "Installing...",
   "CopiedLabel": "Offline Flutter commands copied to clipboard!"
