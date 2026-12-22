@@ -75,6 +75,8 @@ function Invoke-GitCapture {
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.CreateNoWindow = $true
 
     $p = [System.Diagnostics.Process]::Start($psi)
@@ -133,7 +135,7 @@ function Publish-CleanMainRelease {
     }
 
     # 3. Compute exact list of runtime files tracked on source branch
-    $lsRes = Invoke-GitCapture -WorkDir $RepoRoot -ArgsList @("ls-tree", "-r", "--name-only", "HEAD")
+    $lsRes = Invoke-GitCapture -WorkDir $RepoRoot -ArgsList @("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "HEAD")
     if ($lsRes.ExitCode -ne 0) { throw "Failed to list files on $sourceBranch." }
 
     $allTracked = @($lsRes.StdOut -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -170,19 +172,10 @@ function Publish-CleanMainRelease {
     }
 
     try {
-        # Clear all previously tracked files in TargetBranch worktree (removes obsolete legacy files cleanly)
-        $wtTrackedRes = Invoke-GitCapture -WorkDir $wtDir -ArgsList @("ls-files")
-        $wtTracked = @($wtTrackedRes.StdOut -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-        foreach ($oldRel in $wtTracked) {
-            $oldFull = Join-Path $wtDir ($oldRel.Replace('/', '\'))
-            if (Test-Path $oldFull) {
-                Remove-Item -Path $oldFull -Force -ErrorAction SilentlyContinue
-            }
-        }
-        # Clean empty leftover directories (except .git)
-        Get-ChildItem -Path $wtDir -Directory -ErrorAction SilentlyContinue |
+        # Clear all previously tracked items in TargetBranch worktree (including hidden/Unicode/Arabic legacy files, keeping only .git)
+        Get-ChildItem -Path $wtDir -Force -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -ne ".git" } |
-            ForEach-Object { Remove-Item -Path $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            ForEach-Object { Remove-Item -Path $_.FullName -Recurse -Force -ErrorAction Stop }
 
         # Copy ONLY allowed runtime files from RepoRoot into TargetBranch worktree
         foreach ($rel in $runtimeFiles) {

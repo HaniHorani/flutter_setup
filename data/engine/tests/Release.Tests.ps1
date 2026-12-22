@@ -30,16 +30,18 @@ Describe "dev/Publish-Release.ps1" {
             Invoke-GitCapture -WorkDir $tmpRepo -ArgsList @("config", "user.name", "QA") | Out-Null
             Invoke-GitCapture -WorkDir $tmpRepo -ArgsList @("checkout", "-b", "main") | Out-Null
 
-            # Initial legacy main commit with obsolete run.bat and RM.md
+            # Initial legacy main commit with obsolete run.bat, RM.md, and non-ASCII filename
             "legacy" | Out-File (Join-Path $tmpRepo "run.bat") -Encoding ascii
             "legacy" | Out-File (Join-Path $tmpRepo "RM.md") -Encoding ascii
+            $arabicLegacy = Join-Path $tmpRepo (([char]0x0635) + ([char]0x0648) + ([char]0x0631) + ([char]0x0629) + ".png")
+            "legacy" | Out-File $arabicLegacy -Encoding ascii
             Invoke-GitCapture -WorkDir $tmpRepo -ArgsList @("add", "-A") | Out-Null
             Invoke-GitCapture -WorkDir $tmpRepo -ArgsList @("commit", "-m", "legacy main") | Out-Null
             $oldMainSha = (Invoke-GitCapture -WorkDir $tmpRepo -ArgsList @("rev-parse", "main")).StdOut.Trim()
 
             # Create dev branch with runtime + Update-Kit + dev-only files
             Invoke-GitCapture -WorkDir $tmpRepo -ArgsList @("checkout", "-b", "test_upgrade") | Out-Null
-            Remove-Item (Join-Path $tmpRepo "run.bat"), (Join-Path $tmpRepo "RM.md") -Force
+            Remove-Item (Join-Path $tmpRepo "run.bat"), (Join-Path $tmpRepo "RM.md"), $arabicLegacy -Force
             foreach ($dir in @("data\engine\tests", "data\engine\sandbox", "data\engine\dev", "docs\superpowers")) {
                 New-Item -ItemType Directory -Path (Join-Path $tmpRepo $dir) -Force | Out-Null
             }
