@@ -2,12 +2,13 @@
 <#
 .SYNOPSIS
     Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.
-    Pure ASCII PowerShell script (immune to PS 5.1 BOM/codepage issues); loads UTF-8
-    layout from gui.xaml and localized Arabic strings from gui-strings.json explicitly.
+    Pure ASCII PowerShell script; loads layout from gui.xaml and UI strings from gui-strings.json.
+    Supports -VerifyOnly (XAML validation) and -RenderScreenshotPath (off-screen visual test render).
 #>
 [CmdletBinding()]
 param(
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    [string]$RenderScreenshotPath = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,7 +33,7 @@ $paths = Get-SafeInstallPaths
 $elevationType = Get-UserElevationType
 $hasLocalFlutter = (@(Get-LocalPackageCandidates -BasePath $packagesRoot -Patterns @("flutter*.zip", "flutter*.rar", "flutter*.7z", "flutter*.tar.gz")).Count -gt 0)
 
-# Load UTF-8 XAML and UI strings explicitly (works identically with or without BOM)
+# Load UTF-8 XAML and UI strings explicitly
 $xamlText = [System.IO.File]::ReadAllText((Join-Path $engineRoot "gui.xaml"), [System.Text.Encoding]::UTF8)
 [xml]$xaml = $xamlText
 $strings = [System.IO.File]::ReadAllText((Join-Path $engineRoot "gui-strings.json"), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
@@ -63,6 +64,7 @@ $btnPresetNoEmu   = $window.FindName("BtnPresetNoEmu")
 $btnPresetLite    = $window.FindName("BtnPresetLite")
 $compPanel        = $window.FindName("ComponentsPanel")
 $logBox           = $window.FindName("LogBox")
+$statusPill       = $window.FindName("StatusPill")
 $statusBadge      = $window.FindName("StatusBadge")
 $progressLabel    = $window.FindName("ProgressLabel")
 $progressPct      = $window.FindName("ProgressPct")
@@ -72,9 +74,10 @@ $btnDryRun        = $window.FindName("BtnDryRun")
 $btnCopyCmds      = $window.FindName("BtnCopyCmds")
 $btnOpenLogs      = $window.FindName("BtnOpenLogs")
 
+$brushConverter = New-Object System.Windows.Media.BrushConverter
 $pkgLabel = if ($hasLocalFlutter) { "Local Kit Ready" } else { "Online Needed" }
-$envInfoText.Text = "Elevation: $elevationType | Packages: $pkgLabel"
-$pathInfoText.Text = "Flutter: $($paths.FlutterRoot)\flutter"
+$envInfoText.Text = "Elevation: $elevationType  |  Packages: $pkgLabel"
+$pathInfoText.Text = "Target: $($paths.FlutterRoot)\flutter"
 $txtFlutterRoot.Text = $paths.FlutterRoot
 $txtSdkRoot.Text = $paths.AndroidSdkRoot
 
@@ -91,7 +94,7 @@ $btnBrowseFlutter.Add_Click({
     $dlg.SelectedPath = $txtFlutterRoot.Text
     if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         $txtFlutterRoot.Text = $dlg.SelectedPath
-        $pathInfoText.Text = "Flutter: $($dlg.SelectedPath)\flutter"
+        $pathInfoText.Text = "Target: $($dlg.SelectedPath)\flutter"
     }
 })
 $btnBrowseSdk.Add_Click({
@@ -103,7 +106,7 @@ $btnBrowseSdk.Add_Click({
     }
 })
 
-# Populate component checklist with live detected status
+# Populate component rows (CheckBox on left + clean status pill on right)
 $ctxInspect = [PSCustomObject]@{
     ScriptPath = $packagesRoot
     Paths      = $paths
@@ -114,20 +117,68 @@ $compCheckboxes = @{}
 
 foreach ($comp in $components) {
     $tRes = & $comp.Test $ctxInspect
-    $badge = if ($tRes.State -eq "Healthy") { "[OK]" } else { "[Install]" }
+    $isHealthy = ($tRes.State -eq "Healthy")
+
+    $row = New-Object System.Windows.Controls.DockPanel
+    $row.Margin = New-Object System.Windows.Thickness(0, 1.5, 4, 1.5)
+
+    $pill = New-Object System.Windows.Controls.Border
+    $pill.CornerRadius = New-Object System.Windows.CornerRadius(9)
+    $pill.Padding = New-Object System.Windows.Thickness(8, 2, 8, 2)
+    $pill.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    [System.Windows.Controls.DockPanel]::SetDock($pill, [System.Windows.Controls.Dock]::Right)
+
+    $pillText = New-Object System.Windows.Controls.TextBlock
+    $pillText.FontSize = 10.5
+    $pillText.FontWeight = [System.Windows.FontWeights]::SemiBold
+
+    if ($isHealthy) {
+        $pill.Background = $brushConverter.ConvertFromString("#064E3B")
+        $pillText.Foreground = $brushConverter.ConvertFromString("#34D399")
+        $pillText.Text = "Installed"
+    } else {
+        $pill.Background = $brushConverter.ConvertFromString("#1E3A5F")
+        $pillText.Foreground = $brushConverter.ConvertFromString("#38BDF8")
+        $pillText.Text = "Install"
+    }
+    $pill.Child = $pillText
+
     $cb = New-Object System.Windows.Controls.CheckBox
-    $cb.Content = "$badge $($comp.DisplayName)"
+    $cb.Content = $comp.DisplayName
     $cb.IsChecked = $true
     if ($comp.Required) {
         $cb.IsEnabled = $false
         $cb.ToolTip = $strings.RequiredTooltip
-    }
-    if ($tRes.State -eq "Healthy") {
-        $cb.Foreground = [System.Windows.Media.Brushes]::LightGreen
+    } elseif ($tRes.Detail) {
         $cb.ToolTip = $tRes.Detail
     }
-    $compPanel.Children.Add($cb) | Out-Null
+
+    $row.Children.Add($pill) | Out-Null
+    $row.Children.Add($cb) | Out-Null
+    $compPanel.Children.Add($row) | Out-Null
     $compCheckboxes[$comp.Name] = $cb
+}
+
+# Off-screen screenshot render mode for automated visual QA
+if (-not [string]::IsNullOrWhiteSpace($RenderScreenshotPath)) {
+    $window.ShowInTaskbar = $false
+    $window.WindowStartupLocation = [System.Windows.WindowStartupLocation]::Manual
+    $window.Left = -30000
+    $window.Top = -30000
+    $window.Show()
+    $window.UpdateLayout()
+    Start-Sleep -Milliseconds 300
+    $w = [int]$window.ActualWidth
+    $h = [int]$window.ActualHeight
+    $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+    $rtb.Render($window)
+    $enc = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+    $enc.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($rtb))
+    $fs = [System.IO.File]::Open($RenderScreenshotPath, [System.IO.FileMode]::Create)
+    try { $enc.Save($fs) } finally { $fs.Close() }
+    $window.Close()
+    Write-Output "SCREENSHOT_SAVED:$RenderScreenshotPath"
+    exit 0
 }
 
 # Quick Preset buttons
@@ -187,11 +238,13 @@ $script:Timer.Add_Tick({
             $progressPct.Text = "100%"
             $progressLabel.Text = $strings.DoneLabel
             $statusBadge.Text = $strings.DoneBadge
-            $statusBadge.Foreground = [System.Windows.Media.Brushes]::LightGreen
+            $statusPill.Background = $brushConverter.ConvertFromString("#064E3B")
+            $statusBadge.Foreground = $brushConverter.ConvertFromString("#34D399")
         } else {
             $progressLabel.Text = ($strings.ErrLabel -f $code)
             $statusBadge.Text = $strings.ErrBadge
-            $statusBadge.Foreground = [System.Windows.Media.Brushes]::OrangeRed
+            $statusPill.Background = $brushConverter.ConvertFromString("#7F1D1D")
+            $statusBadge.Foreground = $brushConverter.ConvertFromString("#FCA5A5")
         }
     }
 })
@@ -204,7 +257,8 @@ function Start-SetupRun {
     $mainProgress.Value = 5
     $progressPct.Text = "5%"
     $statusBadge.Text = if ($IsDryRun) { $strings.DryRunBadge } else { $strings.InstallingBadge }
-    $statusBadge.Foreground = [System.Windows.Media.Brushes]::DeepSkyBlue
+    $statusPill.Background = $brushConverter.ConvertFromString("#1E3A5F")
+    $statusBadge.Foreground = $brushConverter.ConvertFromString("#38BDF8")
     $btnInstall.IsEnabled = $false
     $btnDryRun.IsEnabled = $false
 

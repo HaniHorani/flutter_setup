@@ -1,15 +1,15 @@
 {
-  "BrowseFlutter": "اختر المجلد الأب لتثبيت Flutter",
-  "BrowseSdk": "اختر مسار Android SDK",
-  "RequiredTooltip": "مكوّن أساسي إلزامي",
-  "Stage1": "المرحلة 1/2: فحص الجهاز وتجهيز الخطة...",
-  "Stage2": "المرحلة 2/2: جاري التثبيت...",
-  "Summary": "التحقق النهائي وتشغيل flutter doctor...",
-  "DoneLabel": "اكتمل بنجاح! افتح نافذة Terminal جديدة وجرّب: flutter create --offline my_app",
-  "DoneBadge": "مكتمل بنجاح",
-  "ErrLabel": "انتهى مع أخطاء (كود {0}) — راجع السجل أعلاه.",
-  "ErrBadge": "توجد أخطاء",
-  "DryRunBadge": "معاينة...",
-  "InstallingBadge": "جاري التثبيت...",
-  "CopiedLabel": "تم نسخ أوامر إنشاء وبناء أول تطبيق بدون إنترنت إلى الحافظة!"
+  "BrowseFlutter": "Select parent directory for Flutter installation",
+  "BrowseSdk": "Select Android SDK directory",
+  "RequiredTooltip": "Required core component",
+  "Stage1": "Stage 1/2: Inspecting environment and building plan...",
+  "Stage2": "Stage 2/2: Installing selected components...",
+  "Summary": "Running final verification and flutter doctor...",
+  "DoneLabel": "Completed successfully! Open a new terminal and run: flutter create --offline my_app",
+  "DoneBadge": "Completed",
+  "ErrLabel": "Finished with errors (exit code {0}) - review the log above.",
+  "ErrBadge": "Failed",
+  "DryRunBadge": "Previewing...",
+  "InstallingBadge": "Installing...",
+  "CopiedLabel": "Offline Flutter commands copied to clipboard!"
 }
