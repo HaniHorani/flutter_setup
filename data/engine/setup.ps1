@@ -160,10 +160,10 @@ function Invoke-SelfElevateOnce {
     $argList.Add((Format-QuotedArgument $BasePath))
 
     try {
-        Start-Process -FilePath "powershell.exe" -ArgumentList ($argList -join " ") -Verb RunAs
-        return $true
+        $proc = Start-Process -FilePath "powershell.exe" -ArgumentList ($argList -join " ") -Verb RunAs -PassThru -Wait
+        return [PSCustomObject]@{ Launched = $true; ExitCode = $proc.ExitCode }
     } catch {
-        return $false
+        return [PSCustomObject]@{ Launched = $false; ExitCode = 1223 }
     }
 }
 
@@ -358,9 +358,9 @@ try {
 
     if ($needsElevation -and $elevationType -eq "Limited") {
         Write-SetupLog -Message "Split-token Administrator detected and elevation is needed. Requesting UAC once upfront..." -Level STEP
-        $launched = Invoke-SelfElevateOnce -ScriptFile $MyInvocation.MyCommand.Path -BasePath $scriptRoot -BoundParams $PSBoundParameters
-        if ($launched) {
-            exit 0
+        $elevRes = Invoke-SelfElevateOnce -ScriptFile $MyInvocation.MyCommand.Path -BasePath $scriptRoot -BoundParams $PSBoundParameters
+        if ($elevRes.Launched) {
+            exit $elevRes.ExitCode
         }
         Write-SetupLog -Message "UAC declined; continuing in user-space where possible." -Level WARN
     }

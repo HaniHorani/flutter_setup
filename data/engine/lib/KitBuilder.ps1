@@ -279,3 +279,33 @@ function New-MinimalGradleCacheArchive {
         }
     }
 }
+
+function New-AndroidStudioPluginsArchive {
+    param(
+        [Parameter(Mandatory = $true)][string]$PluginsSourceDir,
+        [Parameter(Mandatory = $true)][string]$DestinationArchive
+    )
+    if (-not (Test-Path $PluginsSourceDir)) {
+        return [PSCustomObject]@{ Success = $false; Error = "Plugins directory not found: $PluginsSourceDir" }
+    }
+    $dartDir = Join-Path $PluginsSourceDir "Dart"
+    $flutterDir = if (Test-Path (Join-Path $PluginsSourceDir "flutter-intellij")) {
+        Join-Path $PluginsSourceDir "flutter-intellij"
+    } elseif (Test-Path (Join-Path $PluginsSourceDir "flutter")) {
+        Join-Path $PluginsSourceDir "flutter"
+    } else { $null }
+
+    if (-not (Test-Path $dartDir) -or -not $flutterDir) {
+        return [PSCustomObject]@{ Success = $false; Error = "Dart and/or flutter-intellij plugin folders not found in $PluginsSourceDir" }
+    }
+
+    $tmpStage = Join-Path $env:TEMP ("fsetup_asplugins_" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+    try {
+        New-Item -ItemType Directory -Path $tmpStage -Force | Out-Null
+        Copy-Item -Path $dartDir -Destination $tmpStage -Recurse -Force
+        Copy-Item -Path $flutterDir -Destination $tmpStage -Recurse -Force
+        return Invoke-WinRARRepackAtomic -SourcePath $tmpStage -DestinationArchive $DestinationArchive
+    } finally {
+        if (Test-Path $tmpStage) { Remove-Item -Path $tmpStage -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}

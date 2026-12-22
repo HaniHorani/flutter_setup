@@ -62,10 +62,18 @@ Describe "components/*.ps1" {
         }
     }
 
-    Context "AndroidStudio NSIS argument formatting" {
+    Context "AndroidStudio NSIS argument formatting & plugin detection" {
         It "builds NSIS /D argument WITHOUT quotes around the install path" {
             $arg = Format-AndroidStudioSilentArgs -InstallDir "C:\Program Files\Android\Android Studio"
             $arg | Should Be "/S /D=C:\Program Files\Android\Android Studio"
+        }
+
+        It "resolves plugins directory from product-info.json dataDirectoryName" {
+            $fakeStudio = Join-Path $TestDrive "fake_as"
+            New-Item -ItemType Directory -Path $fakeStudio -Force | Out-Null
+            Set-Content -Path (Join-Path $fakeStudio "product-info.json") -Value '{"version":"2026.2.2","dataDirectoryName":"AndroidStudio2026.2.2"}'
+            $pDir = Get-AndroidStudioPluginsDir -StudioDir $fakeStudio
+            $pDir | Should Be (Join-Path $env:APPDATA "Google\AndroidStudio2026.2.2\plugins")
         }
     }
 

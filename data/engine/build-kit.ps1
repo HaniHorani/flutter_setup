@@ -27,6 +27,7 @@ foreach ($libFile in @("Common.ps1", "EnvVars.ps1", "Archive.ps1", "Download.ps1
     . (Join-Path $engineRoot "lib\$libFile")
 }
 . (Join-Path $engineRoot "components\AndroidSdk.ps1")
+. (Join-Path $engineRoot "components\AndroidStudio.ps1")
 
 $scriptRoot = Resolve-PackagesDirectory -EngineRoot $engineRoot
 
@@ -108,6 +109,14 @@ try {
 
                 $pubPack = New-MinimalPubCacheArchive -FlutterBatPath $flutterBat -DestinationArchive (Join-Path $scriptRoot "pub-cache.rar")
                 if (-not $pubPack.Success) { Write-SetupLog -Message "pub-cache.rar pack failed: $($pubPack.Error)" -Level WARN }
+            }
+            $asDir = Find-AndroidStudioInstall
+            if ($asDir) {
+                $asPluginsDir = Get-AndroidStudioPluginsDir -StudioDir $asDir
+                if ($asPluginsDir) {
+                    $asPlugPack = New-AndroidStudioPluginsArchive -PluginsSourceDir $asPluginsDir -DestinationArchive (Join-Path $scriptRoot "android-studio-plugins.rar")
+                    if (-not $asPlugPack.Success) { Write-SetupLog -Message "android-studio-plugins.rar pack warning: $($asPlugPack.Error)" -Level WARN }
+                }
             }
         }
     }

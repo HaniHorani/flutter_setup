@@ -1,4 +1,4 @@
-﻿# Universal Flutter Installer (Windows 10/11)
+# Universal Flutter Installer (Windows 10/11)
 
 مثبّت شامل ومبسّط يجهّز بيئة تطوير **Flutter** كاملة على **أي جهاز Windows 10/11 (64-bit)** — بإنترنت أو **بدون إنترنت أو VPN**.
 

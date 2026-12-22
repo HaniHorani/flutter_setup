@@ -34,4 +34,17 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
             ($out | Out-String) | Should Match 'WPF_XAML_VALID'
         }
     }
+
+    Context "PowerShell 5.1 Syntax & Encoding Guard (all scripts)" {
+        It "parses every .ps1 file in data/engine with zero syntax errors in PS 5.1" {
+            $allPs1 = @(Get-ChildItem -Path $repoRoot -Recurse -Filter "*.ps1")
+            $allPs1.Count | Should BeGreaterThan 15
+            foreach ($f in $allPs1) {
+                $tokens = $null
+                $errs = $null
+                [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tokens, [ref]$errs) | Out-Null
+                $errs.Count | Should Be 0
+            }
+        }
+    }
 }

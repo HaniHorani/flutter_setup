@@ -79,11 +79,16 @@ function New-VSCodeComponent {
                 }
             }
 
-            # Install Flutter & Dart extensions (local .vsix first, then online)
+            # Install Flutter & Dart extensions (local .vsix first: Dart BEFORE Flutter!)
             if (-not (Test-VSCodeFlutterExtensionInstalled -CodeCli $cli)) {
-                $vsixFiles = @(Get-LocalPackageCandidates -BasePath $Ctx.ScriptPath -Patterns @("*dart*.vsix", "*flutter*.vsix") -Strategy "Latest")
-                if ($vsixFiles.Count -gt 0) {
-                    foreach ($v in $vsixFiles) {
+                $dartVsix = @(Get-LocalPackageCandidates -BasePath $Ctx.ScriptPath -Patterns @("*dart*.vsix") -Strategy "Latest")
+                $flutterVsix = @(Get-LocalPackageCandidates -BasePath $Ctx.ScriptPath -Patterns @("*flutter*.vsix") -Strategy "Latest")
+                $orderedVsix = @()
+                if ($dartVsix.Count -gt 0) { $orderedVsix += $dartVsix[0] }
+                if ($flutterVsix.Count -gt 0) { $orderedVsix += $flutterVsix[0] }
+
+                if ($orderedVsix.Count -gt 0) {
+                    foreach ($v in $orderedVsix) {
                         Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $cli, "--install-extension", $v.FullName, "--force") -TimeoutSeconds 120 | Out-Null
                     }
                 } elseif (-not $Ctx.Offline -and $Ctx.OnlineAvailable) {
