@@ -68,7 +68,8 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
         It "launches via Install-Flutter.bat, opens visible Kernel Tech window, and exits cleanly on close" {
             $batPath = Join-Path (Split-Path -Parent (Split-Path -Parent $repoRoot)) "Install-Flutter.bat"
             $beforePids = @(Get-Process powershell -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
-            cmd.exe /c "`"$batPath`"" | Out-Null
+            # Launch detached (do NOT pipe stdout, otherwise PS waits for inherited handle until GUI closes!)
+            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"`"$batPath`"`"" -WindowStyle Hidden | Out-Null
             $launched = $null
             $dl = [DateTime]::UtcNow.AddSeconds(12)
             while (-not $launched -and [DateTime]::UtcNow -lt $dl) {
