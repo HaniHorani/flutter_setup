@@ -110,13 +110,18 @@ function Invoke-FileDownload {
                 }
             }
 
-            # 2. Resumable curl.exe (-C -) fallback for slow/flaky connections (preserves existing .part!)
+            # 2. Resumable curl.exe (-C -) fallback for slow/flaky connections (verifies HTTP 200/206 so HTTP 416 never corrupts!)
             if (-not $downloaded) {
                 $curlCmd = Get-Command -Name "curl.exe" -ErrorAction SilentlyContinue
                 if ($curlCmd -and $curlCmd.Source) {
-                    $cRes = Invoke-ExternalProcess -FilePath $curlCmd.Source -ArgumentList @("-fL", "-C", "-", "--connect-timeout", "15", "-o", $partPath, $Url)
-                    if ($cRes.ExitCode -eq 0 -and (Test-Path $partPath) -and ((Get-Item $partPath).Length -gt 0)) {
+                    $cRes = Invoke-ExternalProcess -FilePath $curlCmd.Source -ArgumentList @("-sS", "-fL", "-C", "-", "--connect-timeout", "15", "-w", "%{http_code}", "-o", $partPath, $Url)
+                    $httpCode = if ($cRes.StdOut) { $cRes.StdOut.Trim() } else { "" }
+                    if ($cRes.ExitCode -eq 0 -and ($httpCode -eq "200" -or $httpCode -eq "206") -and (Test-Path $partPath) -and ((Get-Item $partPath).Length -gt 0)) {
                         $downloaded = $true
+                    } elseif ($httpCode -eq "416" -or $cRes.ExitCode -eq 33) {
+                        # Stale oversized .part file or server rejected Range header: wipe stale .part and download fresh
+                        Write-SetupLog -Message "Stale partial file rejected (HTTP $httpCode); restarting clean download..." -Level WARN
+                        Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue
                     }
                 }
             }
