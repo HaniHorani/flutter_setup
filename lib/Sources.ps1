@@ -155,6 +155,18 @@ function Get-OnlineReleaseInfo {
             }
 
             "VSCode" {
+                try {
+                    $metaText = Invoke-QuickWebString -Url "https://update.code.visualstudio.com/api/update/win32-x64-user/stable/latest" -TimeoutSeconds $TimeoutSeconds
+                    $meta = $metaText | ConvertFrom-Json
+                    if ($meta -and $meta.productVersion -and $meta.url) {
+                        return [PSCustomObject]@{
+                            Version  = $meta.productVersion
+                            Url      = $meta.url
+                            FileName = "VSCodeUserSetup-x64-$($meta.productVersion).exe"
+                            Sha256   = if ($meta.sha256hash) { $meta.sha256hash } else { "" }
+                        }
+                    }
+                } catch { }
                 return [PSCustomObject]@{
                     Version  = $null
                     Url      = "https://code.visualstudio.com/sha/download?build=stable&os=win32-x64-user"
