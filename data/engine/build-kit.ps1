@@ -21,12 +21,14 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$scriptRoot = $PSScriptRoot
+$engineRoot = $PSScriptRoot
 
 foreach ($libFile in @("Common.ps1", "EnvVars.ps1", "Archive.ps1", "Download.ps1", "Sources.ps1", "Preflight.ps1", "KitBuilder.ps1")) {
-    . (Join-Path $scriptRoot "lib\$libFile")
+    . (Join-Path $engineRoot "lib\$libFile")
 }
-. (Join-Path $scriptRoot "components\AndroidSdk.ps1")
+. (Join-Path $engineRoot "components\AndroidSdk.ps1")
+
+$scriptRoot = Resolve-PackagesDirectory -EngineRoot $engineRoot
 
 $logPath = Initialize-SetupLog
 

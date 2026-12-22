@@ -9,6 +9,6 @@
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -Command "Set-Location 'C:\Users\WDAGUtilityAccount\Desktop\flutter_setup'; .\setup.ps1 -DryRun"</Command>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -Command "Set-Location 'C:\Users\WDAGUtilityAccount\Desktop\flutter_setup'; .\data\engine\setup.ps1 -DryRun -Offline"</Command>
   </LogonCommand>
 </Configuration>

@@ -193,24 +193,34 @@ try {
         Write-SetupLog -Message "User profile contains spaces or non-ASCII characters. Redirecting install paths to C:\src." -Level WARN
     }
 
-    # 3. Connectivity check (fast 5s timeout, skipped if -Offline)
+    # 3. Connectivity & Google/VPN check (fast 4s timeout, skipped if -Offline)
+    $packagesRoot = Resolve-PackagesDirectory -EngineRoot $scriptRoot
     $onlineAvailable = $false
+    $googleReachable = $false
     if ($Offline) {
-        Write-SetupLog -Message "Offline mode enabled - using local packages only." -Level INFO
+        Write-SetupLog -Message "Offline mode enabled - using local packages in: $packagesRoot" -Level INFO
     } else {
         Write-SetupLog -Message "Checking internet connectivity..." -Level INFO
-        $onlineAvailable = Test-InternetConnection -TimeoutSeconds 5
-        Write-SetupLog -Message ("Internet available: " + $onlineAvailable) -Level INFO
+        $onlineAvailable = Test-InternetConnection -TimeoutSeconds 4
+        if ($onlineAvailable) {
+            $googleReachable = Test-GoogleReachable -TimeoutSeconds 4
+            if (-not $googleReachable) {
+                Write-SetupLog -Message "Google servers (storage.googleapis.com) appear blocked or unreachable without VPN. Local packages will be used automatically." -Level WARN
+            }
+        }
+        Write-SetupLog -Message ("Internet available: " + $onlineAvailable + " | Google reachable: " + $googleReachable) -Level INFO
     }
 
     $ctx = [PSCustomObject]@{
-        ScriptPath           = $scriptRoot
+        ScriptPath           = $packagesRoot
+        EnginePath           = $scriptRoot
         Mode                 = $Mode
         ArchiveStrategy      = $ArchiveStrategy
         PathScope            = $PathScope
         Paths                = $paths
         ElevationType        = $elevationType
         OnlineAvailable      = $onlineAvailable
+        GoogleReachable      = $googleReachable
         Offline              = $Offline.IsPresent
         Force                = $Force.IsPresent
         Update               = $Update.IsPresent
@@ -504,10 +514,13 @@ try {
     $flutterBat = Join-Path $paths.FlutterRoot "flutter\bin\flutter.bat"
     if (Test-Path $flutterBat) {
         Write-SetupLog -Message "Running 'flutter doctor'..." -Level STEP
-        $doc = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $flutterBat, "doctor") -TimeoutSeconds 90
+        $doc = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $flutterBat, "doctor", "--suppress-analytics") -TimeoutSeconds 90
         if ($doc.StdOut) {
             Write-Host $doc.StdOut
             Add-Content -Path $logPath -Value $doc.StdOut -Encoding UTF8 -ErrorAction SilentlyContinue
+            if ($doc.StdOut -match '\[[X!]\]\s+Network resources') {
+                Write-SetupLog -Message "Note: 'Network resources' warning in flutter doctor is completely normal without internet or VPN and does NOT affect offline APK builds." -Level INFO
+            }
         }
     }
 

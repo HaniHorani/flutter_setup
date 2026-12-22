@@ -2,8 +2,9 @@
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $setupScript = Join-Path $repoRoot "setup.ps1"
+$guiScript = Join-Path $repoRoot "gui.ps1"
 
-Describe "setup.ps1 Orchestrator" {
+Describe "setup.ps1 Orchestrator & WPF GUI" {
     Context "DryRun on host machine" {
         It "completes cleanly with exit code 0 and makes no changes in DryRun + Offline + NonInteractive mode" {
             $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive 2>&1
@@ -23,6 +24,14 @@ Describe "setup.ps1 Orchestrator" {
             $joined = ($out | Out-String)
             $joined | Should Match 'Emulator.*Skip'
             $joined | Should Match 'VSCode.*Skip'
+        }
+    }
+
+    Context "WPF Graphical Installer (gui.ps1)" {
+        It "loads and validates WPF XAML cleanly with zero external dependencies" {
+            $out = & powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $guiScript -VerifyOnly 2>&1
+            $LASTEXITCODE | Should Be 0
+            ($out | Out-String) | Should Match 'WPF_XAML_VALID'
         }
     }
 }

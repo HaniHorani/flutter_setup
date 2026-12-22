@@ -13,29 +13,43 @@ function Enable-Tls12 {
     }
 }
 
-function Test-InternetConnection {
+function Test-UrlHead {
     param(
-        [int]$TimeoutSeconds = 5
+        [Parameter(Mandatory = $true)][string]$Url,
+        [int]$TimeoutSeconds = 4
     )
     Enable-Tls12
-    $urls = @(
-        "https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json",
-        "https://www.google.com/generate_204"
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($Url)
+        $req.Method = "HEAD"
+        $req.Timeout = $TimeoutSeconds * 1000
+        $req.AllowAutoRedirect = $true
+        $resp = $req.GetResponse()
+        $resp.Close()
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Test-InternetConnection {
+    param(
+        [int]$TimeoutSeconds = 4
     )
-    foreach ($url in $urls) {
-        try {
-            $req = [System.Net.HttpWebRequest]::Create($url)
-            $req.Method = "HEAD"
-            $req.Timeout = $TimeoutSeconds * 1000
-            $req.AllowAutoRedirect = $true
-            $resp = $req.GetResponse()
-            $resp.Close()
-            return $true
-        } catch {
-            continue
-        }
+    if (Test-UrlHead -Url "https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json" -TimeoutSeconds $TimeoutSeconds) {
+        return $true
+    }
+    if (Test-UrlHead -Url "https://github.com" -TimeoutSeconds $TimeoutSeconds) {
+        return $true
     }
     return $false
+}
+
+function Test-GoogleReachable {
+    param(
+        [int]$TimeoutSeconds = 4
+    )
+    return Test-UrlHead -Url "https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json" -TimeoutSeconds $TimeoutSeconds
 }
 
 function Test-FileSha256 {
@@ -84,17 +98,29 @@ function Invoke-FileDownload {
             if (Test-Path $partPath) { Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue }
 
             $downloaded = $false
-            # Prefer BITS for large files (resumable & proxy-aware)
+            # 1. Prefer BITS Foreground for large files (resumable & proxy-aware)
             $bitsCmd = Get-Command -Name "Start-BitsTransfer" -ErrorAction SilentlyContinue
             if ($bitsCmd) {
                 try {
                     Start-BitsTransfer -Source $Url -Destination $partPath -DisplayName "Downloading $FileName" -Priority Foreground -ErrorAction Stop
                     $downloaded = Test-Path $partPath
                 } catch {
-                    Write-SetupLog -Message "BITS transfer failed ($($_.Exception.Message)); falling back to HTTP client." -Level WARN
+                    Write-SetupLog -Message "BITS transfer failed ($($_.Exception.Message)); falling back to resumable curl/HTTP." -Level WARN
                 }
             }
 
+            # 2. Resumable curl.exe (-C -) fallback for slow/flaky connections
+            if (-not $downloaded) {
+                $curlCmd = Get-Command -Name "curl.exe" -ErrorAction SilentlyContinue
+                if ($curlCmd -and $curlCmd.Source) {
+                    $cRes = Invoke-ExternalProcess -FilePath $curlCmd.Source -ArgumentList @("-fL", "-C", "-", "--connect-timeout", "15", "-o", $partPath, $Url)
+                    if ($cRes.ExitCode -eq 0 -and (Test-Path $partPath) -and ((Get-Item $partPath).Length -gt 0)) {
+                        $downloaded = $true
+                    }
+                }
+            }
+
+            # 3. Last resort: Invoke-WebRequest
             if (-not $downloaded) {
                 $prevProgress = $ProgressPreference
                 $ProgressPreference = 'SilentlyContinue'

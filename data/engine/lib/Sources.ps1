@@ -4,6 +4,15 @@
     Local package discovery and dynamic online release metadata resolution.
 #>
 
+function Resolve-PackagesDirectory {
+    param([Parameter(Mandatory = $true)][string]$EngineRoot)
+    $siblingPackages = Join-Path (Split-Path -Parent $EngineRoot) "packages"
+    if (Test-Path $siblingPackages) { return $siblingPackages }
+    $childPackages = Join-Path $EngineRoot "packages"
+    if (Test-Path $childPackages) { return $childPackages }
+    return $EngineRoot
+}
+
 function Get-LocalPackageCandidates {
     param(
         [Parameter(Mandatory = $true)][string]$BasePath,
@@ -16,6 +25,12 @@ function Get-LocalPackageCandidates {
     $searchDirs = @($BasePath)
     $pkgSubDir = Join-Path $BasePath "packages"
     if (Test-Path $pkgSubDir) { $searchDirs += $pkgSubDir }
+    $parentDir = Split-Path -Parent $BasePath
+    if ($parentDir) {
+        $sibPkgDir = Join-Path $parentDir "packages"
+        if (Test-Path $sibPkgDir) { $searchDirs += $sibPkgDir }
+    }
+    $searchDirs = @($searchDirs | Select-Object -Unique)
 
     $found = @()
     foreach ($dir in $searchDirs) {
