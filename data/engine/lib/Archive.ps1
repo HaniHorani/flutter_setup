@@ -187,7 +187,14 @@ function Expand-ArchiveAtomic {
     }
 
     $runId = [guid]::NewGuid().ToString("N").Substring(0, 8)
-    $stagingDir = "$destTrim.staging_$runId"
+    # CRITICAL: For MergeIntoDestination (e.g. %USERPROFILE% for .gradle) or when parent dir is NOT writable
+    # (e.g. C:\Users\ on non-admin PCs, or drive roots like D:\), stage inside %TEMP% so we NEVER get Access Denied!
+    $useTempStage = $MergeIntoDestination.IsPresent -or ([string]::IsNullOrWhiteSpace($parentDir)) -or (-not (Test-DirectoryWritable -Path $parentDir))
+    $stagingDir = if ($useTempStage) {
+        Join-Path $env:TEMP ("fsetup_stage_$runId")
+    } else {
+        "$destTrim.staging_$runId"
+    }
     $backupDir = "$destTrim.backup_$runId"
     $errLog = Join-Path $env:TEMP ("winrar_err_$runId.log")
 

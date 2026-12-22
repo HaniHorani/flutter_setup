@@ -47,16 +47,29 @@ function New-VSCodeComponent {
         }
         Resolve     = {
             param($Ctx)
+            $existingCli = Find-VSCodeCli
+            if ($existingCli -and -not $Ctx.Force) {
+                $vsixCands = @(Get-LocalPackageCandidates -BasePath $Ctx.ScriptPath -Patterns @("*dart*.vsix", "*flutter*.vsix") -Strategy "Latest")
+                if ($vsixCands.Count -gt 0 -or (-not $Ctx.Offline -and $Ctx.OnlineAvailable)) {
+                    return [PSCustomObject]@{
+                        SourceType = "Action"; LocalPath = $null; LocalFileName = $null;
+                        LocalVersion = $null; DownloadUrl = $null; OnlineVersion = $null; UpdateAvailable = $false;
+                        NeedsElevation = $false; ExtensionsOnly = $true; Reason = ""
+                    }
+                }
+            }
             $src = Resolve-ComponentSource -ComponentName "VSCode" -BasePath $Ctx.ScriptPath `
                 -LocalPatterns @("VSCodeUserSetup*.exe", "VSCodeSetup*.exe") `
                 -Strategy $Ctx.ArchiveStrategy -OnlineAvailable $Ctx.OnlineAvailable -Offline:$Ctx.Offline
             $src | Add-Member -NotePropertyName "NeedsElevation" -NotePropertyValue $false -Force
+            $src | Add-Member -NotePropertyName "ExtensionsOnly" -NotePropertyValue $false -Force
             return $src
         }
         Install     = {
             param($Ctx, $Source)
             $cli = Find-VSCodeCli
-            if (-not $cli) {
+            $needAppInstall = (-not $cli) -or $Ctx.Force
+            if ($needAppInstall -and -not $Source.ExtensionsOnly) {
                 $filePath = $Source.LocalPath
                 if ($Source.SourceType -eq "Download") {
                     $dl = Invoke-FileDownload -Url $Source.DownloadUrl -FileName $Source.OnlineFileName -CacheDirectory $Ctx.ScriptPath
@@ -67,8 +80,8 @@ function New-VSCodeComponent {
                     return [PSCustomObject]@{ Success = $false; Path = $null; Error = "No VS Code installer available." }
                 }
 
-                # User Setup installs silently without admin rights
-                $rawArgs = "/VERYSILENT /NORESTART /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,addtopath"
+                # /SUPPRESSMSGBOXES prevents Inno Setup User Installer warning when running under an elevated Admin token
+                $rawArgs = "/VERYSILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /NORESTART /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,addtopath"
                 $r = Invoke-ExternalProcess -FilePath $filePath -RawArguments $rawArgs -Hidden
                 if ($r.ExitCode -ne 0) {
                     return [PSCustomObject]@{ Success = $false; Path = $null; Error = "VS Code installer exited with code $($r.ExitCode)." }

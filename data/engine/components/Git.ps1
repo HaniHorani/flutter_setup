@@ -11,6 +11,7 @@ function Find-GitExecutable {
     if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source)) { return $cmd.Source }
     $fallbacks = @(
         "C:\src\MinGit\cmd\git.exe",
+        "$env:PUBLIC\FlutterDev\MinGit\cmd\git.exe",
         "$env:LOCALAPPDATA\Programs\MinGit\cmd\git.exe",
         "$env:LOCALAPPDATA\Programs\Git\cmd\git.exe",
         "$env:ProgramFiles\Git\cmd\git.exe",
@@ -93,8 +94,13 @@ function New-GitComponent {
                 return [PSCustomObject]@{ Success = ($null -ne $exe); Path = $exeDir; Error = "" }
             }
 
-            # Extract MinGit zip to C:\src\MinGit (when user path has spaces/Arabic) or %LOCALAPPDATA%\Programs\MinGit
-            $dest = if ($Ctx.Paths -and $Ctx.Paths.Redirected) { "C:\src\MinGit" } else { Join-Path $env:LOCALAPPDATA "Programs\MinGit" }
+            # Extract MinGit zip to SafeBase\MinGit (when user path has spaces/Arabic) or %LOCALAPPDATA%\Programs\MinGit
+            $dest = if ($Ctx.Paths -and $Ctx.Paths.Redirected) {
+                $base = if ($Ctx.Paths.SafeBase) { $Ctx.Paths.SafeBase } else { "C:\src" }
+                Join-Path $base "MinGit"
+            } else {
+                Join-Path $env:LOCALAPPDATA "Programs\MinGit"
+            }
             $extractor = Find-ExtractorTool -ArchiveExtension $ext
             if (-not $extractor) {
                 return [PSCustomObject]@{ Success = $false; Path = $null; Error = "No extractor available for $filePath" }

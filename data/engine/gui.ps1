@@ -287,4 +287,25 @@ $btnOpenLogs.Add_Click({
     Start-Process -FilePath "explorer.exe" -ArgumentList $logDir
 })
 
+$window.Add_Closing({
+    param($s, $e)
+    if ($script:ActiveProcess -and -not $script:ActiveProcess.HasExited) {
+        $choice = [System.Windows.MessageBox]::Show(
+            "Installation is currently in progress. Stop and close?",
+            "Universal Flutter Installer",
+            [System.Windows.MessageBoxButton]::YesNo,
+            [System.Windows.MessageBoxImage]::Warning
+        )
+        if ($choice -ne [System.Windows.MessageBoxResult]::Yes) {
+            $e.Cancel = $true
+            return
+        }
+        try { $script:ActiveProcess.Kill() } catch { }
+    }
+    $script:Timer.Stop()
+    foreach ($evName in $script:ActiveEventNames) {
+        Unregister-Event -SourceIdentifier $evName -ErrorAction SilentlyContinue
+    }
+})
+
 $window.ShowDialog() | Out-Null

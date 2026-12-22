@@ -17,21 +17,28 @@ Describe "lib/Preflight.ps1" {
         }
 
         It "redirects Flutter, SDK, and Gradle to C:\src when UserProfile has spaces" {
-            $paths = Get-SafeInstallPaths -UserProfile "C:\Users\John Doe" -LocalAppData "C:\Users\John Doe\AppData\Local"
+            $paths = Get-SafeInstallPaths -UserProfile "C:\Users\John Doe" -LocalAppData "C:\Users\John Doe\AppData\Local" -SafeFallbackBase "C:\src"
             $paths.FlutterRoot | Should Be "C:\src"
             $paths.AndroidSdkRoot | Should Be "C:\src\Android\Sdk"
             $paths.GradleParent | Should Be "C:\src"
             $paths.GradleUserHome | Should Be "C:\src\.gradle"
+            $paths.PubCacheEnvVar | Should Be "C:\src\Pub\Cache"
             $paths.Redirected | Should Be $true
         }
 
         It "redirects to C:\src when UserProfile contains Arabic characters" {
             $arabicUser = "C:\Users\" + [char]0x0623 + [char]0x062D + [char]0x0645 + [char]0x062F
-            $paths = Get-SafeInstallPaths -UserProfile $arabicUser -LocalAppData "$arabicUser\AppData\Local"
+            $paths = Get-SafeInstallPaths -UserProfile $arabicUser -LocalAppData "$arabicUser\AppData\Local" -SafeFallbackBase "C:\src"
             $paths.FlutterRoot | Should Be "C:\src"
             $paths.AndroidSdkRoot | Should Be "C:\src\Android\Sdk"
             $paths.GradleUserHome | Should Be "C:\src\.gradle"
             $paths.Redirected | Should Be $true
+        }
+
+        It "falls back to C:\Users\Public\FlutterDev when C:\ is not writable for a standard user" {
+            Mock Test-DirectoryWritable { return $false }
+            $fb = Get-SafeFallbackRoot -PreferredRoot "C:\src"
+            $fb | Should Be (Join-Path $env:PUBLIC "FlutterDev")
         }
 
         It "respects explicit user overrides when they are safe" {

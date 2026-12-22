@@ -103,5 +103,29 @@ Describe "lib/Archive.ps1" {
             $res.Success | Should Be $false
             Test-Path (Join-Path $dest "precious_old.txt") | Should Be $true
         }
+
+        It "stages MergeIntoDestination inside TEMP so non-admin %USERPROFILE% extraction never touches C:\Users\" {
+            $dest = Join-Path $TestDrive "simulated_userprofile"
+            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+            Set-Content -Path (Join-Path $dest "user_keep.txt") -Value "keep"
+
+            $script:CapturedStage = ""
+            Mock Invoke-ExtractorCommand {
+                param($Extractor, $ArchivePath, $DestinationPath, $ErrorLogPath)
+                $script:CapturedStage = $DestinationPath
+                $gDir = Join-Path $DestinationPath ".gradle\caches"
+                New-Item -ItemType Directory -Path $gDir -Force | Out-Null
+                Set-Content -Path (Join-Path $gDir "ok.bin") -Value "ok"
+                return [PSCustomObject]@{ ExitCode = 0; StdOut = ""; StdErr = "" }
+            }
+
+            $fakeExtractor = [PSCustomObject]@{ Type = "WinRAR"; Path = "C:\Program Files\WinRAR\WinRAR.exe" }
+            $res = Expand-ArchiveAtomic -ArchivePath "C:\fake\.gradle.rar" -DestinationPath $dest -Extractor $fakeExtractor -ExpectedMarkerRelativePath ".gradle\caches" -MergeIntoDestination
+
+            $res.Success | Should Be $true
+            $script:CapturedStage.StartsWith($env:TEMP) | Should Be $true
+            Test-Path (Join-Path $dest ".gradle\caches\ok.bin") | Should Be $true
+            Test-Path (Join-Path $dest "user_keep.txt") | Should Be $true
+        }
     }
 }

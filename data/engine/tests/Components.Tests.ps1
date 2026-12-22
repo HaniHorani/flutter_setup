@@ -131,4 +131,21 @@ Describe "components/*.ps1" {
             Get-InstalledFlutterVersion -FlutterDir $fakeFl | Should Be "3.50.3"
         }
     }
+
+    Context "VSCode ExtensionsOnly offline resolution (when code.cmd exists without installer)" {
+        It "resolves ExtensionsOnly Action from local .vsix even when VSCodeUserSetup*.exe is absent" {
+            $pkgDir = Join-Path $TestDrive "vsix_only"
+            New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+            Set-Content -Path (Join-Path $pkgDir "Dart-Code.flutter-3.151.vsix") -Value "vsix"
+
+            Mock Find-VSCodeCli { return "C:\Users\Test\AppData\Local\Programs\Microsoft VS Code\bin\code.cmd" }
+            $comp = New-VSCodeComponent
+            $ctx = [PSCustomObject]@{
+                ScriptPath = $pkgDir; ArchiveStrategy = "Latest"; OnlineAvailable = $false; Offline = $true; Force = $false
+            }
+            $src = & $comp.Resolve $ctx
+            $src.SourceType | Should Be "Action"
+            $src.ExtensionsOnly | Should Be $true
+        }
+    }
 }

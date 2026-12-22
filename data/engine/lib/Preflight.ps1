@@ -5,23 +5,46 @@
     and locked process detection/stopping.
 #>
 
+function Get-SafeFallbackRoot {
+    param([string]$PreferredRoot = "C:\src")
+    if (Test-Path $PreferredRoot) {
+        if (Test-DirectoryWritable -Path $PreferredRoot) { return $PreferredRoot }
+    } elseif (Test-DirectoryWritable -Path (Split-Path -Parent $PreferredRoot)) {
+        return $PreferredRoot
+    }
+    # Fallback for locked-down non-admin PCs where C:\ root is not writable:
+    # C:\Users\Public\FlutterDev is clean ASCII with no spaces and writable by standard users
+    if ($env:PUBLIC -and (Test-IsSafePath -Path $env:PUBLIC)) {
+        return (Join-Path $env:PUBLIC "FlutterDev")
+    }
+    return $PreferredRoot
+}
+
 function Get-SafeInstallPaths {
     param(
         [string]$UserProfile = $env:USERPROFILE,
         [string]$LocalAppData = $env:LOCALAPPDATA,
         [string]$CustomFlutterRoot = "",
-        [string]$CustomAndroidSdkRoot = ""
+        [string]$CustomAndroidSdkRoot = "",
+        [string]$SafeFallbackBase = ""
     )
 
     $profileSafe = Test-IsSafePath -Path $UserProfile
     $redirected = -not $profileSafe
+    $safeBase = if (-not [string]::IsNullOrWhiteSpace($SafeFallbackBase)) {
+        $SafeFallbackBase
+    } elseif ($redirected) {
+        Get-SafeFallbackRoot -PreferredRoot "C:\src"
+    } else {
+        "C:\src"
+    }
 
     $flutterRoot = if (-not [string]::IsNullOrWhiteSpace($CustomFlutterRoot)) {
         $CustomFlutterRoot
     } elseif ($profileSafe) {
         Join-Path $UserProfile "develop"
     } else {
-        "C:\src"
+        $safeBase
     }
 
     $sdkRoot = if (-not [string]::IsNullOrWhiteSpace($CustomAndroidSdkRoot)) {
@@ -29,13 +52,13 @@ function Get-SafeInstallPaths {
     } elseif ($profileSafe) {
         Join-Path $LocalAppData "Android\Sdk"
     } else {
-        "C:\src\Android\Sdk"
+        Join-Path $safeBase "Android\Sdk"
     }
 
-    $gradleParent = if ($profileSafe) { $UserProfile } else { "C:\src" }
-    $gradleUserHome = if ($profileSafe) { $null } else { "C:\src\.gradle" }
-    $pubCacheDir = if ($profileSafe) { Join-Path $LocalAppData "Pub\Cache" } else { "C:\src\Pub\Cache" }
-    $pubCacheEnvVar = if ($profileSafe) { $null } else { "C:\src\Pub\Cache" }
+    $gradleParent = if ($profileSafe) { $UserProfile } else { $safeBase }
+    $gradleUserHome = if ($profileSafe) { $null } else { Join-Path $safeBase ".gradle" }
+    $pubCacheDir = if ($profileSafe) { Join-Path $LocalAppData "Pub\Cache" } else { Join-Path $safeBase "Pub\Cache" }
+    $pubCacheEnvVar = if ($profileSafe) { $null } else { Join-Path $safeBase "Pub\Cache" }
 
     return [PSCustomObject]@{
         FlutterRoot    = $flutterRoot
@@ -44,6 +67,7 @@ function Get-SafeInstallPaths {
         GradleUserHome = $gradleUserHome
         PubCacheDir    = $pubCacheDir
         PubCacheEnvVar = $pubCacheEnvVar
+        SafeBase       = $safeBase
         Redirected     = $redirected
     }
 }
@@ -73,7 +97,10 @@ function Test-DriveDiskSpace {
         return [PSCustomObject]@{ Ok = $true; Drive = "?"; FreeGB = 0; RequiredGB = $RequiredGB }
     }
 
-    $qual = Split-Path -Path $check -Qualifier
+    $qual = try { Split-Path -Path $check -Qualifier } catch { $null }
+    if ([string]::IsNullOrWhiteSpace($qual)) {
+        return [PSCustomObject]@{ Ok = $true; Drive = "?"; FreeGB = 0; RequiredGB = $RequiredGB }
+    }
     $letter = $qual.TrimEnd(':')
     $drive = Get-PSDrive -Name $letter -ErrorAction SilentlyContinue
     if (-not $drive) {
@@ -117,7 +144,7 @@ function Stop-LockingServices {
     $gradle = Get-Command -Name "gradle.bat" -ErrorAction SilentlyContinue
     if ($gradle) {
         try {
-            Invoke-ExternalProcess -FilePath $gradle.Source -ArgumentList @("--stop") -TimeoutSeconds 15 | Out-Null
+            Invoke-BatchCommand -BatchPath $gradle.Source -ArgumentList @("--stop") -TimeoutSeconds 15 | Out-Null
         } catch { }
     }
     # Stop lingering adb/dart background processes if still running

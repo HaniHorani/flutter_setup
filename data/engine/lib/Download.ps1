@@ -95,12 +95,13 @@ function Invoke-FileDownload {
     for ($attempt = 1; $attempt -le $MaxRetries; $attempt++) {
         try {
             Write-SetupLog -Message "Downloading $FileName (attempt $attempt/$MaxRetries)..." -Level STEP
-            if (Test-Path $partPath) { Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue }
 
             $downloaded = $false
             # 1. Prefer BITS Foreground for large files (resumable & proxy-aware)
+            # Note: BITS overwrites/creates destination cleanly; only run BITS if no partial curl file exists yet
+            $hasExistingPart = (Test-Path $partPath) -and ((Get-Item $partPath).Length -gt 0)
             $bitsCmd = Get-Command -Name "Start-BitsTransfer" -ErrorAction SilentlyContinue
-            if ($bitsCmd) {
+            if ($bitsCmd -and -not $hasExistingPart) {
                 try {
                     Start-BitsTransfer -Source $Url -Destination $partPath -DisplayName "Downloading $FileName" -Priority Foreground -ErrorAction Stop
                     $downloaded = Test-Path $partPath
@@ -109,7 +110,7 @@ function Invoke-FileDownload {
                 }
             }
 
-            # 2. Resumable curl.exe (-C -) fallback for slow/flaky connections
+            # 2. Resumable curl.exe (-C -) fallback for slow/flaky connections (preserves existing .part!)
             if (-not $downloaded) {
                 $curlCmd = Get-Command -Name "curl.exe" -ErrorAction SilentlyContinue
                 if ($curlCmd -and $curlCmd.Source) {
@@ -137,6 +138,8 @@ function Invoke-FileDownload {
 
             if (-not [string]::IsNullOrWhiteSpace($ExpectedSha256)) {
                 if (-not (Test-FileSha256 -FilePath $partPath -ExpectedHash $ExpectedSha256)) {
+                    # Corrupt file: delete .part so next retry downloads cleanly from scratch
+                    Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue
                     throw "SHA256 checksum mismatch for $FileName."
                 }
                 Write-SetupLog -Message "SHA256 verified for $FileName." -Level OK
@@ -155,7 +158,7 @@ function Invoke-FileDownload {
             }
         } catch {
             Write-SetupLog -Message "Download attempt $attempt failed for $FileName : $($_.Exception.Message)" -Level WARN
-            if (Test-Path $partPath) { Remove-Item -Path $partPath -Force -ErrorAction SilentlyContinue }
+            # Keep non-empty .part file on network drops so curl -C - can resume on the next attempt!
             if ($attempt -lt $MaxRetries) {
                 Start-Sleep -Seconds (2 * $attempt)
             } else {
