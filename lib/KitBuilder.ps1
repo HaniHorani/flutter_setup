@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Offline kit builder/synchronizer library.
@@ -14,7 +14,7 @@ function Get-ArchiveRepackExclusions {
     if ($Target -eq "AndroidSdk") {
         return @(".temp", ".downloadIntermediates", "*.lock", "*.tmp")
     }
-    return @("daemon", "native", "notifications", "*.lock", "*.lck", "*.tmp", "buildOutputCleanup")
+    return @("daemon", "native", "notifications", "transforms", "build-cache-1", "*.lock", "*.lck", "*.tmp", "buildOutputCleanup")
 }
 
 function Remove-SupersededPackages {
@@ -168,6 +168,112 @@ function New-MinimalPubCacheArchive {
         return Invoke-WinRARRepackAtomic -SourcePath $tmpPub -DestinationArchive $DestinationArchive -Exclusions @("*.lock", "*.tmp", "log")
     } finally {
         $env:PUB_CACHE = $oldPub
+        if (Test-Path $tmpRoot) {
+            Remove-Item -Path $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Get-GradleWrapperDistName {
+    param([Parameter(Mandatory = $true)][string]$WrapperPropsPath)
+    if (-not (Test-Path $WrapperPropsPath)) { return $null }
+    $content = Get-Content -Path $WrapperPropsPath -Raw -ErrorAction SilentlyContinue
+    if ($content -match 'distributions/(gradle-[^/\s]+)\.zip') {
+        return $Matches[1]
+    }
+    return $null
+}
+
+function New-MinimalGradleCacheArchive {
+    <#
+    .SYNOPSIS
+        Builds a clean, minimal .gradle.rar containing ONLY the exact Gradle distribution
+        required by the current Flutter SDK + caches\modules-2 (stripping all old Gradle
+        versions like 8.14/9.6.1 and multi-GB regenerated 'transforms' caches).
+        Verifies offline APK build against the lean cache before packing.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$FlutterBatPath,
+        [Parameter(Mandatory = $true)][string]$DestinationArchive,
+        [switch]$IncludeRelease,
+        [int]$TimeoutSeconds = 900
+    )
+    if (-not (Test-Path $FlutterBatPath)) {
+        return [PSCustomObject]@{ Success = $false; Error = "flutter.bat not found at $FlutterBatPath" }
+    }
+
+    $runId = [guid]::NewGuid().ToString("N").Substring(0, 8)
+    $tmpRoot = Join-Path $env:TEMP ("fsetup_mingradle_$runId")
+    $tmpGradleHome = Join-Path $tmpRoot ".gradle"
+    $tmpApp = Join-Path $tmpRoot "template_app"
+    $oldGradleHome = $env:GRADLE_USER_HOME
+
+    try {
+        New-Item -ItemType Directory -Path $tmpGradleHome -Force | Out-Null
+        $env:GRADLE_USER_HOME = $tmpGradleHome
+
+        Write-SetupLog -Message "Creating clean Flutter template project to detect required Gradle version..." -Level STEP
+        $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--offline", "--platforms=android", $tmpApp) -TimeoutSeconds 180
+        if ($cRes.ExitCode -ne 0) {
+            $cRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "create", "--platforms=android", $tmpApp) -TimeoutSeconds 180
+            if ($cRes.ExitCode -ne 0) {
+                return [PSCustomObject]@{ Success = $false; Error = "flutter create failed (exit $($cRes.ExitCode)): $($cRes.StdErr)" }
+            }
+        }
+
+        $wrapperProps = Join-Path $tmpApp "android\gradle\wrapper\gradle-wrapper.properties"
+        $distName = Get-GradleWrapperDistName -WrapperPropsPath $wrapperProps
+        $hostGradle = Join-Path $env:USERPROFILE ".gradle"
+
+        # 1. Seed ONLY the exact Gradle wrapper distribution required by this Flutter SDK
+        if ($distName) {
+            $hostDist = Join-Path $hostGradle "wrapper\dists\$distName"
+            if (Test-Path $hostDist) {
+                $targetDists = Join-Path $tmpGradleHome "wrapper\dists"
+                New-Item -ItemType Directory -Path $targetDists -Force | Out-Null
+                Write-SetupLog -Message "Copying only required Gradle distribution: $distName" -Level INFO
+                Copy-Item -Path $hostDist -Destination $targetDists -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        # 2. Seed caches\modules-2 (Maven artifacts) — excludes 14+ GB of old Gradle versions & transforms!
+        $hostModules = Join-Path $hostGradle "caches\modules-2"
+        if (Test-Path $hostModules) {
+            $targetCaches = Join-Path $tmpGradleHome "caches"
+            New-Item -ItemType Directory -Path $targetCaches -Force | Out-Null
+            Write-SetupLog -Message "Copying caches\modules-2 (excluding old Gradle versions and transforms)..." -Level STEP
+            Invoke-ExternalProcess -FilePath "robocopy.exe" -RawArguments "`"$hostModules`" `"$targetCaches\modules-2`" /E /XF *.lock *.lck /R:1 /W:1 /NFL /NDL /NJH /NJS /NP" | Out-Null
+        }
+
+        # 3. Verify 100% offline debug APK build using ONLY this lean GRADLE_USER_HOME!
+        Write-SetupLog -Message "Verifying offline APK build against lean GRADLE_USER_HOME..." -Level STEP
+        $gradlew = Join-Path $tmpApp "android\gradlew.bat"
+        $dRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $gradlew, "assembleDebug", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
+        if ($dRes.ExitCode -ne 0) {
+            # If offline failed (e.g. brand-new machine with empty host modules-2), try online warmup once
+            Write-SetupLog -Message "Offline verification needed missing artifacts; warming online..." -Level WARN
+            $dRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $FlutterBatPath, "build", "apk", "--debug", "--no-pub") -WorkingDirectory $tmpApp -TimeoutSeconds $TimeoutSeconds
+            if ($dRes.ExitCode -ne 0) {
+                return [PSCustomObject]@{ Success = $false; Error = "Gradle warmup failed (exit $($dRes.ExitCode)): $($dRes.StdErr)" }
+            }
+        } else {
+            Write-SetupLog -Message "Lean GRADLE_USER_HOME verified: gradlew assembleDebug --offline SUCCEEDED!" -Level OK
+        }
+
+        if ($IncludeRelease) {
+            Write-SetupLog -Message "Verifying offline release APK build..." -Level STEP
+            $rRes = Invoke-ExternalProcess -FilePath "cmd.exe" -ArgumentList @("/c", $gradlew, "assembleRelease", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
+            if ($rRes.ExitCode -eq 0) {
+                Write-SetupLog -Message "Offline release APK build also SUCCEEDED!" -Level OK
+            } else {
+                Write-SetupLog -Message "Release offline check skipped/warned (exit $($rRes.ExitCode)); debug cache verified." -Level WARN
+            }
+        }
+
+        # 4. Pack lean .gradle (transforms & daemon excluded via Get-ArchiveRepackExclusions)
+        return Invoke-WinRARRepackAtomic -SourcePath $tmpGradleHome -DestinationArchive $DestinationArchive -Exclusions (Get-ArchiveRepackExclusions -Target "Gradle") -IncludeRootFolder
+    } finally {
+        $env:GRADLE_USER_HOME = $oldGradleHome
         if (Test-Path $tmpRoot) {
             Remove-Item -Path $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
         }

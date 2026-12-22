@@ -100,11 +100,10 @@ try {
                 $sdkPack = Invoke-WinRARRepackAtomic -SourcePath $sdkRoot -DestinationArchive (Join-Path $scriptRoot "Android.rar") -Exclusions (Get-ArchiveRepackExclusions -Target "AndroidSdk")
                 if (-not $sdkPack.Success) { Write-SetupLog -Message "Android.rar repack failed: $($sdkPack.Error)" -Level WARN }
             }
-            if (Test-Path $gradleDir) {
-                $grPack = Invoke-WinRARRepackAtomic -SourcePath $gradleDir -DestinationArchive (Join-Path $scriptRoot ".gradle.rar") -Exclusions (Get-ArchiveRepackExclusions -Target "Gradle") -IncludeRootFolder
-                if (-not $grPack.Success) { Write-SetupLog -Message ".gradle.rar repack failed: $($grPack.Error)" -Level WARN }
-            }
             if (Test-Path $flutterBat) {
+                $grPack = New-MinimalGradleCacheArchive -FlutterBatPath $flutterBat -DestinationArchive (Join-Path $scriptRoot ".gradle.rar") -IncludeRelease
+                if (-not $grPack.Success) { Write-SetupLog -Message "Minimal .gradle.rar build failed: $($grPack.Error)" -Level WARN }
+
                 $pubPack = New-MinimalPubCacheArchive -FlutterBatPath $flutterBat -DestinationArchive (Join-Path $scriptRoot "pub-cache.rar")
                 if (-not $pubPack.Success) { Write-SetupLog -Message "pub-cache.rar pack failed: $($pubPack.Error)" -Level WARN }
             }

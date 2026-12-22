@@ -60,4 +60,12 @@ Describe "lib/KitBuilder.ps1" {
             $args | Should Match '"C:\\kit\\Android\.rar\.part"'
         }
     }
+
+    Context "Get-GradleWrapperDistName" {
+        It "extracts the exact Gradle distribution name from gradle-wrapper.properties" {
+            $props = Join-Path $TestDrive "gradle-wrapper.properties"
+            Set-Content -Path $props -Value "distributionUrl=https\://services.gradle.org/distributions/gradle-9.5.0-all.zip"
+            Get-GradleWrapperDistName -WrapperPropsPath $props | Should Be "gradle-9.5.0-all"
+        }
+    }
 }
