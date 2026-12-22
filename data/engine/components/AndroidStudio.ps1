@@ -132,7 +132,7 @@ function New-AndroidStudioComponent {
             param($Ctx)
             $existingDir = Find-AndroidStudioInstall
             if ($existingDir -and -not $Ctx.Force) {
-                # Only plugins are needed — no UAC required!
+                # Only plugins are needed - no UAC required!
                 $pluginArc = @(Get-LocalPackageCandidates -BasePath $Ctx.ScriptPath -Patterns @("android-studio-plugins*.rar", "android-studio-plugins*.zip", "android-studio-plugins*.7z") -Strategy $Ctx.ArchiveStrategy)
                 if ($pluginArc.Count -gt 0) {
                     return [PSCustomObject]@{

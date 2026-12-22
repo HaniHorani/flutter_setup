@@ -64,6 +64,27 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
                 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
             }
         }
+
+        It "launches via Install-Flutter.bat, opens visible Kernel Tech window, and exits cleanly on close" {
+            $batPath = Join-Path (Split-Path -Parent (Split-Path -Parent $repoRoot)) "Install-Flutter.bat"
+            $beforePids = @(Get-Process powershell -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+            cmd.exe /c "`"$batPath`"" | Out-Null
+            $launched = $null
+            $dl = [DateTime]::UtcNow.AddSeconds(12)
+            while (-not $launched -and [DateTime]::UtcNow -lt $dl) {
+                Start-Sleep -Milliseconds 200
+                $cands = @(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $beforePids -notcontains $_.Id -and $_.MainWindowHandle -ne [IntPtr]::Zero })
+                if ($cands.Count -gt 0) { $launched = $cands[0] }
+            }
+            $launched | Should Not BeNullOrEmpty
+            try {
+                $launched.MainWindowTitle | Should Match 'Kernel Tech'
+                $launched.CloseMainWindow() | Out-Null
+                $launched.WaitForExit(5000) | Should Be $true
+            } finally {
+                if ($launched -and -not $launched.HasExited) { Stop-Process -Id $launched.Id -Force -ErrorAction SilentlyContinue }
+            }
+        }
     }
 
     Context "PowerShell 5.1 Syntax & Encoding Guard (all scripts)" {
@@ -86,6 +107,16 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
                 if ($matches) { $hits += $matches }
             }
             $hits.Count | Should Be 0
+        }
+
+        It "contains zero non-ASCII bytes in any .ps1 file (prevents PS 5.1 ANSI/codepage parse crashes)" {
+            $allPs1 = @(Get-ChildItem -Path $repoRoot -Recurse -Filter "*.ps1")
+            $badFiles = @()
+            foreach ($f in $allPs1) {
+                $nonAscii = @([System.IO.File]::ReadAllBytes($f.FullName) | Where-Object { $_ -gt 127 })
+                if ($nonAscii.Count -gt 0) { $badFiles += $f.Name }
+            }
+            $badFiles.Count | Should Be 0
         }
     }
 }

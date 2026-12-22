@@ -1,7 +1,7 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
-    Kernel Tech — Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.
+    Kernel Tech - Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.
     Pure ASCII PowerShell script; loads layout from gui.xaml and strings from gui-strings.json.
     Guarantees clean exit (single-instance Mutex + taskkill /T /F + Dispatcher shutdown + Environment::Exit).
 #>
@@ -31,7 +31,7 @@ if (-not $VerifyOnly -and [string]::IsNullOrWhiteSpace($RenderScreenshotPath)) {
     if (-not $createdNew) {
         [System.Windows.MessageBox]::Show(
             "Kernel Tech Flutter Installer is already running.",
-            "Kernel Tech — Flutter Environment Installer",
+            "Kernel Tech - Flutter Environment Installer",
             [System.Windows.MessageBoxButton]::OK,
             [System.Windows.MessageBoxImage]::Information
         ) | Out-Null
@@ -462,7 +462,7 @@ $window.Add_Closing({
     if ($script:ActiveProcess -and -not $script:ActiveProcess.HasExited) {
         $choice = [System.Windows.MessageBox]::Show(
             "An operation is currently running. Stop all background tasks and close?",
-            "Kernel Tech — Flutter Environment Installer",
+            "Kernel Tech - Flutter Environment Installer",
             [System.Windows.MessageBoxButton]::YesNo,
             [System.Windows.MessageBoxImage]::Warning
         )

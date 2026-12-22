@@ -236,7 +236,7 @@ function New-MinimalGradleCacheArchive {
             }
         }
 
-        # 2. Seed caches\modules-2 (Maven artifacts) — excludes 14+ GB of old Gradle versions & transforms!
+        # 2. Seed caches\modules-2 (Maven artifacts) - excludes 14+ GB of old Gradle versions & transforms!
         $hostModules = Join-Path $hostGradle "caches\modules-2"
         if (Test-Path $hostModules) {
             $targetCaches = Join-Path $tmpGradleHome "caches"
