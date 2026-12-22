@@ -52,6 +52,16 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
             $txt = [System.IO.File]::ReadAllText($setupScript)
             $txt | Should Match '(?s)if \(\$Update\) \{[^}]*SourceType\s*=\s*"Download"'
         }
+
+        It "blocks overlapping FlutterRoot and AndroidSdkRoot and destructive SDK roots upfront" {
+            $outOverlap = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive -FlutterRoot "C:\src" -AndroidSdkRoot "C:\src" 2>&1
+            $LASTEXITCODE | Should Be 1
+            ($outOverlap | Out-String) | Should Match 'cannot be the same or nested'
+
+            $outRootSdk = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive -AndroidSdkRoot "C:\" 2>&1
+            $LASTEXITCODE | Should Be 1
+            ($outRootSdk | Out-String) | Should Match 'dedicated subfolder'
+        }
     }
 
     Context "WPF Graphical Installer (gui.ps1)" {

@@ -87,4 +87,26 @@ Describe "lib/SelfUpdate.ps1" {
         $resPull.Updated | Should Be $false
         $resPull.Message | Should Match 'ahead'
     }
+
+    It "passes repo-scoped safe.directory so USB/cross-PC folders never fail with dubious ownership" {
+        $fakeRepo = Join-Path $TestDrive "usb_repo"
+        New-Item -ItemType Directory -Path (Join-Path $fakeRepo ".git") -Force | Out-Null
+        $script:sawSafeDir = $false
+
+        Mock Find-GitExecutable { return "C:\Program Files\Git\cmd\git.exe" }
+        Mock Invoke-ExternalProcess {
+            param($FilePath, $ArgumentList)
+            $joined = ($ArgumentList -join " ")
+            if ($joined -match 'safe\.directory=') { $script:sawSafeDir = $true }
+            if ($joined -match 'get-url') { return [PSCustomObject]@{ ExitCode = 0; StdOut = "https://github.com/example/flutter_setup.git"; StdErr = ""; TimedOut = $false } }
+            if ($joined -match '--porcelain') { return [PSCustomObject]@{ ExitCode = 0; StdOut = ""; StdErr = ""; TimedOut = $false } }
+            if ($joined -match 'fetch') { return [PSCustomObject]@{ ExitCode = 0; StdOut = ""; StdErr = ""; TimedOut = $false } }
+            if ($joined -match 'rev-parse') { return [PSCustomObject]@{ ExitCode = 0; StdOut = "1111111aaaaaaa"; StdErr = ""; TimedOut = $false } }
+            return [PSCustomObject]@{ ExitCode = 0; StdOut = ""; StdErr = ""; TimedOut = $false }
+        }
+
+        $res = Invoke-InstallerSelfUpdate -RepoRoot $fakeRepo
+        $res.Status | Should Be "UpToDate"
+        $script:sawSafeDir | Should Be $true
+    }
 }

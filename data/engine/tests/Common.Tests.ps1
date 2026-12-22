@@ -48,15 +48,30 @@ Describe "lib/Common.ps1" {
     }
 
     Context "Test-ValidInstallPath & Normalize-DirectoryPath" {
-        It "rejects quotes, illegal chars, relative paths, reserved names, traversal, secondary colons, nonexistent drives, and overly long paths" {
+        It "rejects quotes, illegal chars, semicolons, percent signs, relative paths, reserved names, traversal, secondary colons, protected system dirs, nonexistent drives, and overly long paths" {
             (Test-ValidInstallPath -Path 'C:\bad"quote').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'C:\bad<path>|x').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\src;evil').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\100%dev').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'relative\path').Valid | Should Be $false
             (Test-ValidInstallPath -Path ("C:\" + ("a" * 200))).Valid | Should Be $false
             (Test-ValidInstallPath -Path 'C:\src\a:b').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'C:\src\CON\flutter').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'C:\src\..\flutter').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\Windows').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\Program Files').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'Z:\nonexistent_qa_drive_999').Valid | Should Be $false
+        }
+
+        It "blocks destructive roots for AndroidSdkRoot and detects overlapping Flutter/SDK directories" {
+            (Test-ValidInstallPath -Path 'C:\' -DisallowDestructiveRoot).Valid | Should Be $false
+            (Test-ValidInstallPath -Path $env:USERPROFILE -DisallowDestructiveRoot).Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\src\Android\Sdk' -DisallowDestructiveRoot).Valid | Should Be $true
+
+            (Test-InstallPathsSafeCombination -FlutterRoot 'C:\src' -AndroidSdkRoot 'C:\src').Valid | Should Be $false
+            (Test-InstallPathsSafeCombination -FlutterRoot 'C:\src' -AndroidSdkRoot 'C:\src\flutter').Valid | Should Be $false
+            (Test-InstallPathsSafeCombination -FlutterRoot 'C:\src\dev' -AndroidSdkRoot 'C:\src').Valid | Should Be $false
+            (Test-InstallPathsSafeCombination -FlutterRoot 'C:\src' -AndroidSdkRoot 'C:\src\Android\Sdk').Valid | Should Be $true
         }
 
         It "accepts clean drive paths and emits a warning for spaces or Arabic" {

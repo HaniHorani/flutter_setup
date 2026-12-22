@@ -23,14 +23,19 @@ function Invoke-InstallerSelfUpdate {
         return [PSCustomObject]@{ Status = "Skipped"; Updated = $false; Message = "Git is not installed yet." }
     }
 
+    # Scope safe.directory ONLY to this repository path so USB flash drives (FAT32/exFAT)
+    # and folders copied from another Windows user never fail with Git 'dubious ownership' (exit 128)
+    $safeRepo = $RepoRoot.TrimEnd('\').Replace('\', '/')
+    $gitBaseArgs = @("-c", "safe.directory=$safeRepo", "-C", $RepoRoot)
+
     # Verify remote 'origin' exists
-    $rem = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "remote", "get-url", "origin") -TimeoutSeconds 5
+    $rem = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("remote", "get-url", "origin")) -TimeoutSeconds 5
     if ($rem.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($rem.StdOut)) {
         return [PSCustomObject]@{ Status = "Skipped"; Updated = $false; Message = "No 'origin' remote configured." }
     }
 
     # Refuse to pull if working tree has local uncommitted changes (never risk data loss or conflicts)
-    $st = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "status", "--porcelain") -TimeoutSeconds 5
+    $st = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("status", "--porcelain")) -TimeoutSeconds 5
     if ($st.ExitCode -ne 0) {
         return [PSCustomObject]@{ Status = "Error"; Updated = $false; Message = "Could not inspect git status." }
     }
@@ -42,7 +47,7 @@ function Invoke-InstallerSelfUpdate {
     $oldPrompt = $env:GIT_TERMINAL_PROMPT
     $env:GIT_TERMINAL_PROMPT = "0"
     try {
-        $fetch = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "-c", "credential.interactive=never", "fetch", "origin", $Branch, "--quiet") -TimeoutSeconds $TimeoutSeconds
+        $fetch = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("-c", "credential.interactive=never", "fetch", "origin", $Branch, "--quiet")) -TimeoutSeconds $TimeoutSeconds
     } finally {
         $env:GIT_TERMINAL_PROMPT = $oldPrompt
     }
@@ -50,16 +55,16 @@ function Invoke-InstallerSelfUpdate {
         return [PSCustomObject]@{ Status = "Offline"; Updated = $false; Message = "Could not reach origin/$Branch (offline or timeout)." }
     }
 
-    $localHead = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "rev-parse", "HEAD") -TimeoutSeconds 5).StdOut.Trim()
-    $remoteHead = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "rev-parse", "origin/$Branch") -TimeoutSeconds 5).StdOut.Trim()
+    $localHead = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("rev-parse", "HEAD")) -TimeoutSeconds 5).StdOut.Trim()
+    $remoteHead = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("rev-parse", "origin/$Branch")) -TimeoutSeconds 5).StdOut.Trim()
     $shortLocal = $localHead.Substring(0, [Math]::Min(7, $localHead.Length))
     if ([string]::IsNullOrWhiteSpace($remoteHead) -or ($localHead -eq $remoteHead)) {
         return [PSCustomObject]@{ Status = "UpToDate"; Updated = $false; Message = "Installer is already up to date ($shortLocal)." }
     }
 
     # Check true commit distance so being ahead of origin/main NEVER falsely reports UpdateAvailable or Updated!
-    $behindRaw = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "rev-list", "--count", "HEAD..origin/$Branch") -TimeoutSeconds 5).StdOut.Trim()
-    $aheadRaw = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "rev-list", "--count", "origin/$Branch..HEAD") -TimeoutSeconds 5).StdOut.Trim()
+    $behindRaw = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("rev-list", "--count", "HEAD..origin/$Branch")) -TimeoutSeconds 5).StdOut.Trim()
+    $aheadRaw = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("rev-list", "--count", "origin/$Branch..HEAD")) -TimeoutSeconds 5).StdOut.Trim()
     $behind = 0; $ahead = 0
     [void][int]::TryParse($behindRaw, [ref]$behind)
     [void][int]::TryParse($aheadRaw, [ref]$ahead)
@@ -79,7 +84,7 @@ function Invoke-InstallerSelfUpdate {
     $oldPrompt2 = $env:GIT_TERMINAL_PROMPT
     $env:GIT_TERMINAL_PROMPT = "0"
     try {
-        $pull = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "-c", "credential.interactive=never", "pull", "--ff-only", "origin", $Branch) -TimeoutSeconds $TimeoutSeconds
+        $pull = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("-c", "credential.interactive=never", "pull", "--ff-only", "origin", $Branch)) -TimeoutSeconds $TimeoutSeconds
     } finally {
         $env:GIT_TERMINAL_PROMPT = $oldPrompt2
     }
@@ -87,7 +92,7 @@ function Invoke-InstallerSelfUpdate {
         return [PSCustomObject]@{ Status = "Error"; Updated = $false; Message = "Fast-forward update failed (branches diverged). Run git pull manually." }
     }
 
-    $newFullHead = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("-C", $RepoRoot, "rev-parse", "HEAD") -TimeoutSeconds 5).StdOut.Trim()
+    $newFullHead = (Invoke-ExternalProcess -FilePath $gitExe -ArgumentList ($gitBaseArgs + @("rev-parse", "HEAD")) -TimeoutSeconds 5).StdOut.Trim()
     if ($newFullHead -eq $localHead) {
         return [PSCustomObject]@{ Status = "UpToDate"; Updated = $false; Message = "Installer is already up to date ($shortLocal)." }
     }

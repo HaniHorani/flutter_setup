@@ -84,8 +84,8 @@ function Test-IsSafePath {
     if ($Path -match '\s') { return $false }
     # Require pure printable ASCII (0x21..0x7E)
     if ($Path -match '[^\x21-\x7E]') { return $false }
-    # Reject illegal Windows path characters: " < > | * ?
-    if ($Path -match '["<>|\*\?]') { return $false }
+    # Reject illegal Windows path chars (" < > | * ?) AND PATH/env-var separators (; %)
+    if ($Path -match '["<>|\*\?;%]') { return $false }
     return $true
 }
 
@@ -107,13 +107,16 @@ function Test-ValidInstallPath {
     <#
     .SYNOPSIS
         Validates a custom user-supplied Windows install directory path.
-        Rejects relative paths, illegal characters (" < > | * ?), secondary colons,
-        path traversal (..), Windows reserved device names, non-existent drives,
-        and multiline strings; warns when path has spaces or non-ASCII characters.
+        Rejects relative paths, illegal characters (" < > | * ? ; %), secondary colons,
+        path traversal (..), Windows reserved device names, protected system directories,
+        non-existent drives, and multiline strings; warns on spaces or non-ASCII characters.
+        When -DisallowDestructiveRoot is set (e.g. for AndroidSdkRoot which uses -ReplaceTarget),
+        also rejects drive roots (C:\) and user profile root directories to prevent data loss.
     #>
     param(
         [AllowEmptyString()]
-        [string]$Path
+        [string]$Path,
+        [switch]$DisallowDestructiveRoot
     )
     if ([string]::IsNullOrWhiteSpace($Path)) {
         return [PSCustomObject]@{ Valid = $true; Warning = ""; Error = "" } # Empty = use safe default
@@ -124,6 +127,9 @@ function Test-ValidInstallPath {
     }
     if ($trimmed -match '["<>|\*\?]') {
         return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path contains illegal Windows characters (`" < > | * ?)." }
+    }
+    if ($trimmed -match '[;%]') {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path cannot contain ';' or '%' (corrupts Windows PATH environment variables)." }
     }
     if ($trimmed -notmatch '^[A-Za-z]:\\') {
         return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path must be an absolute Windows drive path (e.g. C:\src)." }
@@ -148,11 +154,72 @@ function Test-ValidInstallPath {
     if (-not [System.IO.Directory]::Exists($driveRoot)) {
         return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Drive '$driveRoot' does not exist on this computer." }
     }
+
+    # Block protected Windows system directories for all install targets
+    $normLower = (Normalize-DirectoryPath -Path $trimmed).ToLowerInvariant()
+    $protectedSystemRoots = @(
+        $env:SystemRoot,
+        $env:ProgramFiles,
+        ${env:ProgramFiles(x86)},
+        $env:ProgramData,
+        (Join-Path $driveRoot "Windows"),
+        (Join-Path $driveRoot "Users")
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { (Normalize-DirectoryPath -Path $_).ToLowerInvariant() } | Select-Object -Unique
+
+    foreach ($sysDir in $protectedSystemRoots) {
+        if ($normLower -eq $sysDir -or ($normLower.StartsWith($sysDir + "\") -and $sysDir -like '*\windows')) {
+            return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Cannot install into protected Windows system directory '$trimmed'." }
+        }
+    }
+
+    if ($DisallowDestructiveRoot) {
+        if ($normLower -match '^[a-z]:\\$') {
+            return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Android SDK requires a dedicated subfolder (e.g. C:\src\Android\Sdk), not a drive root '$trimmed'." }
+        }
+        $userDangerRoots = @(
+            $env:USERPROFILE,
+            (Join-Path $env:USERPROFILE "Desktop"),
+            (Join-Path $env:USERPROFILE "Documents"),
+            (Join-Path $env:USERPROFILE "Downloads")
+        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { (Normalize-DirectoryPath -Path $_).ToLowerInvariant() }
+        if ($userDangerRoots -contains $normLower) {
+            return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Android SDK requires a dedicated subfolder (e.g. $trimmed\Android\Sdk) to prevent overwriting your personal files." }
+        }
+    }
+
     $warn = ""
     if (-not (Test-IsSafePath -Path $trimmed)) {
         $warn = "Path contains spaces or non-ASCII characters; Flutter/Android SDK tools work best in a clean ASCII path like C:\src."
     }
     return [PSCustomObject]@{ Valid = $true; Warning = $warn; Error = "" }
+}
+
+function Test-InstallPathsSafeCombination {
+    <#
+    .SYNOPSIS
+        Prevents catastrophic overlap where AndroidSdkRoot (-ReplaceTarget) equals or contains
+        FlutterRoot\flutter (or vice versa), which would wipe Flutter right after installing it.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$FlutterRoot,
+        [Parameter(Mandatory = $true)][string]$AndroidSdkRoot
+    )
+    $flNorm = (Normalize-DirectoryPath -Path $FlutterRoot).ToLowerInvariant()
+    $sdkNorm = (Normalize-DirectoryPath -Path $AndroidSdkRoot).ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($flNorm) -or [string]::IsNullOrWhiteSpace($sdkNorm)) {
+        return [PSCustomObject]@{ Valid = $true; Error = "" }
+    }
+    $flChild = if ($flNorm.EndsWith("\")) { "${flNorm}flutter" } else { "$flNorm\flutter" }
+    $sdkPrefix = if ($sdkNorm.EndsWith("\")) { $sdkNorm } else { "$sdkNorm\" }
+    $flChildPrefix = "$flChild\"
+
+    if ($sdkNorm -eq $flNorm -or $sdkNorm -eq $flChild -or $flChild.StartsWith($sdkPrefix) -or $sdkNorm.StartsWith($flChildPrefix)) {
+        return [PSCustomObject]@{
+            Valid = $false
+            Error = "Flutter Root and Android SDK cannot be the same or nested inside each other (Android SDK extraction replaces its target folder)."
+        }
+    }
+    return [PSCustomObject]@{ Valid = $true; Error = "" }
 }
 
 function ConvertTo-VersionParts {
