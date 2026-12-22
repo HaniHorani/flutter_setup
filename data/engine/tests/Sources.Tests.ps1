@@ -18,6 +18,25 @@ Describe "lib/Download.ps1 and lib/Sources.ps1" {
             Test-FileSha256 -FilePath $f -ExpectedHash $expected.ToLowerInvariant() | Should Be $true
             Test-FileSha256 -FilePath $f -ExpectedHash ("0" * 64) | Should Be $false
         }
+
+        It "recovers cleanly from stale oversized .part file when server responds HTTP 416" {
+            $dlDir = Join-Path $TestDrive "dl_416_test"
+            New-Item -ItemType Directory -Path $dlDir -Force | Out-Null
+            $stalePart = Join-Path $dlDir "fresh.bin.part"
+            [System.IO.File]::WriteAllText($stalePart, ("STALE_GARBAGE_" * 20))
+
+            Mock Invoke-ExternalProcess {
+                return [PSCustomObject]@{ ExitCode = 0; StdOut = "416"; StdErr = ""; TimedOut = $false }
+            }
+            Mock Invoke-WebRequest {
+                param($Uri, $OutFile)
+                [System.IO.File]::WriteAllText($OutFile, "CLEAN_FRESH_PAYLOAD")
+            }
+
+            $res = Invoke-FileDownload -Url "https://example.com/fresh.bin" -FileName "fresh.bin" -CacheDirectory $dlDir -MaxRetries 1
+            $res.Success | Should Be $true
+            [System.IO.File]::ReadAllText((Join-Path $dlDir "fresh.bin")) | Should Be "CLEAN_FRESH_PAYLOAD"
+        }
     }
 
     Context "Get-LocalPackageCandidates" {

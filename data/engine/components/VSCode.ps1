@@ -102,13 +102,24 @@ function New-VSCodeComponent {
 
                 if ($orderedVsix.Count -gt 0) {
                     foreach ($v in $orderedVsix) {
-                        Invoke-BatchCommand -BatchPath $cli -ArgumentList @("--install-extension", $v.FullName, "--force") -TimeoutSeconds 120 | Out-Null
+                        $extRes = Invoke-BatchCommand -BatchPath $cli -ArgumentList @("--install-extension", $v.FullName, "--force") -TimeoutSeconds 120
+                        if ($extRes.ExitCode -ne 0) {
+                            Write-SetupLog -Message "VS Code extension install warning for $($v.Name) (exit $($extRes.ExitCode))." -Level WARN
+                        }
                     }
                 } elseif (-not $Ctx.Offline -and $Ctx.OnlineAvailable) {
-                    Invoke-BatchCommand -BatchPath $cli -ArgumentList @("--install-extension", "Dart-Code.flutter", "--force") -TimeoutSeconds 180 | Out-Null
+                    $extRes = Invoke-BatchCommand -BatchPath $cli -ArgumentList @("--install-extension", "Dart-Code.flutter", "--force") -TimeoutSeconds 180
+                    if ($extRes.ExitCode -ne 0) {
+                        Write-SetupLog -Message "VS Code online Flutter extension install warning (exit $($extRes.ExitCode))." -Level WARN
+                    }
                 } else {
                     Write-SetupLog -Message "VS Code installed, but Dart-Code.flutter extension skipped (offline & no .vsix)." -Level WARN
                 }
+            }
+
+            $extNowInstalled = Test-VSCodeFlutterExtensionInstalled -CodeCli $cli
+            if ($Source.ExtensionsOnly -and -not $extNowInstalled) {
+                return [PSCustomObject]@{ Success = $false; Path = $cli; Error = "Failed to install VS Code Dart-Code.flutter extension." }
             }
 
             return [PSCustomObject]@{ Success = $true; Path = $cli; Error = "" }
@@ -123,7 +134,15 @@ function New-VSCodeComponent {
         Verify      = {
             param($Ctx)
             $cli = Find-VSCodeCli
-            return [PSCustomObject]@{ Success = ($null -ne $cli); Version = $null; Path = $cli }
+            if (-not $cli) {
+                return [PSCustomObject]@{ Success = $false; Version = $null; Path = $null }
+            }
+            $hasLocalVsix = $Ctx -and $Ctx.ScriptPath -and (@(Get-LocalPackageCandidates -BasePath $Ctx.ScriptPath -Patterns @("*flutter*.vsix") -Strategy "Latest").Count -gt 0)
+            if ($hasLocalVsix -or ($Ctx -and -not $Ctx.Offline -and $Ctx.OnlineAvailable)) {
+                $extOk = Test-VSCodeFlutterExtensionInstalled -CodeCli $cli
+                return [PSCustomObject]@{ Success = $extOk; Version = $null; Path = $cli }
+            }
+            return [PSCustomObject]@{ Success = $true; Version = $null; Path = $cli }
         }
     }
 }

@@ -367,14 +367,14 @@ $script:Timer.Interval = [TimeSpan]::FromMilliseconds(150)
 
 $script:Timer.Add_Tick({
     $line = $null
+    $batch = New-Object System.Text.StringBuilder
     while ($script:OutputQueue.TryDequeue([ref]$line)) {
         if ($line -match '^#<\s*CLIXML' -or $line -match '^<Objs Version=') { continue }
         if ($script:ActiveTaskType -eq "SelfUpdate" -and $line.StartsWith("SELFUPDATE_RESULT|")) {
             $script:SelfUpdateResultLine = $line
             continue
         }
-        $logBox.AppendText("$line`r`n")
-        $logBox.ScrollToEnd()
+        [void]$batch.AppendLine($line)
         if ($script:ActiveTaskType -in @("Install", "DryRun")) {
             if ($line -match 'Stage 1/2') {
                 $mainProgress.Value = 15; $progressPct.Text = "15%"; $progressLabel.Text = $strings.Stage1
@@ -392,16 +392,26 @@ $script:Timer.Add_Tick({
             }
         }
     }
+    if ($batch.Length -gt 0) {
+        $logBox.AppendText($batch.ToString())
+        $logBox.ScrollToEnd()
+    }
 
     if ($script:ActiveProcess -and $script:ActiveProcess.HasExited) {
+        # Parameterless WaitForExit guarantees async stdout/stderr EOF callbacks finish before draining!
+        try { $script:ActiveProcess.WaitForExit() } catch { }
         $trailing = $null
+        $trailBatch = New-Object System.Text.StringBuilder
         while ($script:OutputQueue.TryDequeue([ref]$trailing)) {
             if ($trailing -match '^#<\s*CLIXML' -or $trailing -match '^<Objs Version=') { continue }
             if ($script:ActiveTaskType -eq "SelfUpdate" -and $trailing.StartsWith("SELFUPDATE_RESULT|")) {
                 $script:SelfUpdateResultLine = $trailing
                 continue
             }
-            $logBox.AppendText("$trailing`r`n")
+            [void]$trailBatch.AppendLine($trailing)
+        }
+        if ($trailBatch.Length -gt 0) {
+            $logBox.AppendText($trailBatch.ToString())
             $logBox.ScrollToEnd()
         }
         $script:Timer.Stop()

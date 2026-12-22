@@ -152,7 +152,11 @@ function New-AndroidSdkComponent {
         Verify      = {
             param($Ctx)
             $sdkRoot = Find-AndroidSdkRoot -BaseSdkPath $Ctx.Paths.AndroidSdkRoot
-            return [PSCustomObject]@{ Success = ($null -ne $sdkRoot); Version = $null; Path = $sdkRoot }
+            if (-not $sdkRoot) {
+                return [PSCustomObject]@{ Success = $false; Version = $null; Path = $null }
+            }
+            $platforms = @(Get-ChildItem -Path (Join-Path $sdkRoot "platforms") -Directory -ErrorAction SilentlyContinue)
+            return [PSCustomObject]@{ Success = ($platforms.Count -gt 0); Version = $null; Path = $sdkRoot }
         }
     }
 }

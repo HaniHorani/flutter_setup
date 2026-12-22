@@ -61,7 +61,7 @@ Describe "components/*.ps1" {
             $found | Should BeNullOrEmpty
         }
 
-        It "reports Broken when platform-tools exists but platforms folder is empty" {
+        It "reports Broken in Test and False in Verify when platform-tools exists but platforms folder is empty" {
             $halfSdk = Join-Path $TestDrive "sdk_no_platforms"
             New-Item -ItemType Directory -Path (Join-Path $halfSdk "platform-tools") -Force | Out-Null
             Set-Content -Path (Join-Path $halfSdk "platform-tools\adb.exe") -Value "exe"
@@ -69,6 +69,7 @@ Describe "components/*.ps1" {
             $comp = New-AndroidSdkComponent
             $ctx = [PSCustomObject]@{ Paths = [PSCustomObject]@{ AndroidSdkRoot = $halfSdk } }
             (& $comp.Test $ctx).State | Should Be "Broken"
+            (& $comp.Verify $ctx).Success | Should Be $false
         }
     }
 
@@ -146,6 +147,23 @@ Describe "components/*.ps1" {
             $src = & $comp.Resolve $ctx
             $src.SourceType | Should Be "Action"
             $src.ExtensionsOnly | Should Be $true
+        }
+        It "fails ExtensionsOnly Install and Verify when Dart-Code.flutter extension is still missing" {
+            $pkgDir = Join-Path $TestDrive "vsix_fail"
+            New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+            Set-Content -Path (Join-Path $pkgDir "Dart-Code.flutter-3.151.vsix") -Value "corrupt_vsix"
+
+            $fakeCli = Join-Path $TestDrive "fake_code_fail.cmd"
+            Set-Content -Path $fakeCli -Value "@echo off`r`necho ms-python.python`r`nexit /b 0" -Encoding Ascii
+
+            Mock Find-VSCodeCli { return $fakeCli }
+            $comp = New-VSCodeComponent
+            $ctx = [PSCustomObject]@{
+                ScriptPath = $pkgDir; ArchiveStrategy = "Latest"; OnlineAvailable = $false; Offline = $true; Force = $false; PathScope = "User"
+            }
+            $src = [PSCustomObject]@{ SourceType = "Action"; ExtensionsOnly = $true; LocalPath = $null }
+            (& $comp.Install $ctx $src).Success | Should Be $false
+            (& $comp.Verify $ctx).Success | Should Be $false
         }
     }
 }
