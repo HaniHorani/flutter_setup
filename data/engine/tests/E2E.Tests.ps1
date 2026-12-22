@@ -47,11 +47,11 @@ Describe "End-to-End Real WinRAR Pack, Atomic Extract & Isolated Component Tests
         $spDir = Join-Path $TestDrive "Microsoft VS Code"
         New-Item -ItemType Directory -Path $spDir -Force | Out-Null
         $bat = Join-Path $spDir "code.cmd"
-        Set-Content -Path $bat -Value "@echo OFF`r`necho ARGS:%~1|%~2"
+        Set-Content -Path $bat -Value "@echo OFF`r`necho ARGS:%~1=%~2"
 
         $r = Invoke-BatchCommand -BatchPath $bat -ArgumentList @("--install-extension", "C:\Path With Spaces\Dart-Code.vsix") -TimeoutSeconds 15
         $r.ExitCode | Should Be 0
-        $r.StdOut.Trim() | Should Be "ARGS:--install-extension|C:\Path With Spaces\Dart-Code.vsix"
+        $r.StdOut.Trim() | Should Be "ARGS:--install-extension=C:\Path With Spaces\Dart-Code.vsix"
     }
 
     It "extracts real MinGit archive into isolated folder and runs git --version successfully" {
