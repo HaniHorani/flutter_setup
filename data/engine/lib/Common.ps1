@@ -89,12 +89,27 @@ function Test-IsSafePath {
     return $true
 }
 
+function Normalize-DirectoryPath {
+    param(
+        [AllowEmptyString()]
+        [string]$Path
+    )
+    if ([string]::IsNullOrWhiteSpace($Path)) { return "" }
+    $trimmed = $Path.Trim()
+    # Keep trailing backslash for drive roots like C:\ or D:\ (TrimEnd('\') turns "D:\" into relative "D:")
+    if ($trimmed -match '^[A-Za-z]:\\*$') {
+        return ($trimmed.Substring(0, 2) + '\')
+    }
+    return $trimmed.TrimEnd('\')
+}
+
 function Test-ValidInstallPath {
     <#
     .SYNOPSIS
         Validates a custom user-supplied Windows install directory path.
-        Rejects relative paths, illegal characters (" < > | * ?), multiline strings,
-        and non-drive paths; warns when path has spaces or non-ASCII characters.
+        Rejects relative paths, illegal characters (" < > | * ?), secondary colons,
+        path traversal (..), Windows reserved device names, non-existent drives,
+        and multiline strings; warns when path has spaces or non-ASCII characters.
     #>
     param(
         [AllowEmptyString()]
@@ -113,8 +128,25 @@ function Test-ValidInstallPath {
     if ($trimmed -notmatch '^[A-Za-z]:\\') {
         return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path must be an absolute Windows drive path (e.g. C:\src)." }
     }
+    if ($trimmed.Substring(2) -match ':') {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path contains an illegal colon outside the drive letter." }
+    }
+    if ($trimmed -match '(^|\\)\.\.(\\|$)') {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path cannot contain parent directory traversal ('..')." }
+    }
+    $segments = @($trimmed.Substring(3) -split '[\\/]' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    foreach ($seg in $segments) {
+        $baseSeg = ($seg -split '\.')[0].ToUpperInvariant()
+        if ($baseSeg -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$') {
+            return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path contains reserved Windows device name '$seg'." }
+        }
+    }
     if ($trimmed.Length -gt 180) {
         return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Path is too long (> 180 chars); Flutter/Gradle builds may fail." }
+    }
+    $driveRoot = $trimmed.Substring(0, 3)
+    if (-not [System.IO.Directory]::Exists($driveRoot)) {
+        return [PSCustomObject]@{ Valid = $false; Warning = ""; Error = "Drive '$driveRoot' does not exist on this computer." }
     }
     $warn = ""
     if (-not (Test-IsSafePath -Path $trimmed)) {

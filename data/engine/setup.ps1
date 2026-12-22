@@ -247,7 +247,7 @@ try {
     Write-SetupLog -Message "Mode=$Mode | Strategy=$ArchiveStrategy | Scope=$PathScope | Elevation=$elevationType" -Level INFO
     Write-SetupLog -Message "FlutterRoot=$($paths.FlutterRoot) | SdkRoot=$($paths.AndroidSdkRoot)" -Level INFO
 
-    # 4. Inspect all 8 components
+    # 4. Inspect all 9 components
     $components = @(Get-AllSetupComponents)
     $skipSet = @($Skip | ForEach-Object { $_ -split ',' } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { $_.Trim().ToLowerInvariant() })
     $plan = New-Object System.Collections.Generic.List[PSCustomObject]
@@ -279,6 +279,9 @@ try {
                 if ($Update) {
                     $action = "Update"
                     $note = "Update $($testRes.Version) -> $availableVer"
+                    if ($source.OnlineVersion -and $source.DownloadUrl -and ($source.OnlineVersion -eq $availableVer)) {
+                        $source.SourceType = "Download"
+                    }
                 } elseif (-not $DryRun) {
                     $ans = Read-TimedChoice -Prompt "$($comp.DisplayName) is installed ($($testRes.Version)), newer version $availableVer available. [K]eep or [U]pdate?" `
                         -ValidChoices @("K", "U") -DefaultChoice "K" -TimeoutSeconds $PromptTimeoutSeconds -NonInteractive:$NonInteractive

@@ -38,6 +38,20 @@ Describe "setup.ps1 Orchestrator & WPF GUI" {
             $joined | Should Match 'AndroidSdk\s*\|\s*Install\s*\|\s*Local \(Android\.rar\)'
             $joined | Should Match 'Licenses\s*\|\s*Install\s*\|\s*Action'
         }
+
+        It "accepts drive root path C:\ cleanly and rejects nonexistent drive Z:\ upfront" {
+            $outOk = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive -FlutterRoot "C:\" 2>&1
+            $LASTEXITCODE | Should Be 0
+
+            $outBad = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $setupScript -DryRun -Offline -NonInteractive -FlutterRoot "Z:\nonexist_drive_qa" 2>&1
+            $LASTEXITCODE | Should Be 1
+            ($outBad | Out-String) | Should Match 'does not exist'
+        }
+
+        It "switches SourceType to Download when -Update chooses a newer online release" {
+            $txt = [System.IO.File]::ReadAllText($setupScript)
+            $txt | Should Match '(?s)if \(\$Update\) \{[^}]*SourceType\s*=\s*"Download"'
+        }
     }
 
     Context "WPF Graphical Installer (gui.ps1)" {

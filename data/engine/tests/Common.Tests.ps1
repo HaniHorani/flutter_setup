@@ -47,12 +47,16 @@ Describe "lib/Common.ps1" {
         }
     }
 
-    Context "Test-ValidInstallPath" {
-        It "rejects quotes, illegal chars, relative paths, and overly long paths" {
+    Context "Test-ValidInstallPath & Normalize-DirectoryPath" {
+        It "rejects quotes, illegal chars, relative paths, reserved names, traversal, secondary colons, nonexistent drives, and overly long paths" {
             (Test-ValidInstallPath -Path 'C:\bad"quote').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'C:\bad<path>|x').Valid | Should Be $false
             (Test-ValidInstallPath -Path 'relative\path').Valid | Should Be $false
             (Test-ValidInstallPath -Path ("C:\" + ("a" * 200))).Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\src\a:b').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\src\CON\flutter').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'C:\src\..\flutter').Valid | Should Be $false
+            (Test-ValidInstallPath -Path 'Z:\nonexistent_qa_drive_999').Valid | Should Be $false
         }
 
         It "accepts clean drive paths and emits a warning for spaces or Arabic" {
@@ -60,9 +64,19 @@ Describe "lib/Common.ps1" {
             $ok.Valid | Should Be $true
             $ok.Warning | Should Be ""
 
+            $rootOk = Test-ValidInstallPath -Path "C:\"
+            $rootOk.Valid | Should Be $true
+
             $sp = Test-ValidInstallPath -Path "C:\Users\John Doe\dev"
             $sp.Valid | Should Be $true
             $sp.Warning | Should Not BeNullOrEmpty
+        }
+
+        It "preserves trailing backslash on drive roots and trims subdirectories cleanly" {
+            Normalize-DirectoryPath -Path "C:\" | Should Be "C:\"
+            Normalize-DirectoryPath -Path "  D:\\  " | Should Be "D:\"
+            Normalize-DirectoryPath -Path "C:\src\flutter\" | Should Be "C:\src\flutter"
+            Normalize-DirectoryPath -Path "   " | Should Be ""
         }
     }
 

@@ -186,8 +186,8 @@
             <Setter Property="Foreground" Value="#22D3EE"/>
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="FontWeight" Value="Medium"/>
-            <Setter Property="Padding" Value="10,4"/>
-            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Margin" Value="0,0,5,6"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
@@ -218,6 +218,91 @@
             <Setter Property="CaretBrush" Value="#22D3EE"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
+
+        <!-- Dark Theme ComboBox & ComboBoxItem -->
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="#0D1528"/>
+            <Setter Property="Foreground" Value="#E2E8F0"/>
+            <Setter Property="Padding" Value="9,6"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1E3A5F"/>
+                                <Setter Property="Foreground" Value="#F8FAFC"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#0E2A47"/>
+                                <Setter Property="Foreground" Value="#22D3EE"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox" x:Key="DarkComboBox">
+            <Setter Property="Background" Value="#080D1A"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="BorderBrush" Value="#263552"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="9,5,26,5"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton" Grid.Column="2" Focusable="False"
+                                          IsChecked="{Binding Path=IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bd" Background="#080D1A" BorderBrush="#263552" BorderThickness="1" CornerRadius="5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="24"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Path Grid.Column="1" Data="M 0,0 L 4.5,5 L 9,0 Z" Fill="#94A3B8"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              Margin="9,5,26,5" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                            <Popup x:Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+                                <Grid x:Name="DropDown" SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}" MaxHeight="200">
+                                    <Border Background="#0D1528" BorderBrush="#263552" BorderThickness="1" CornerRadius="6" Margin="0,2,0,0">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                            <StackPanel IsItemsHost="True"/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid Margin="20">
@@ -230,28 +315,46 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Branded Header (Kernel Tech Emblem + Flutter Vector Logo + Machine Status) -->
-        <Border Grid.Row="0" BorderBrush="#1E3557" BorderThickness="1" CornerRadius="12" Padding="16,13" Margin="0,0,0,12">
+        <!-- Branded Header (Kernel Tech Emblem + Responsive Grid + Flutter Vector Logo) -->
+        <Border Grid.Row="0" BorderBrush="#1E3557" BorderThickness="1" CornerRadius="12" Padding="15,12" Margin="0,0,0,12">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                     <GradientStop Color="#111B33" Offset="0.0"/>
                     <GradientStop Color="#0D1528" Offset="1.0"/>
                 </LinearGradientBrush>
             </Border.Background>
-            <DockPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
                 <!-- Left: Kernel Tech Rounded Brand Logo -->
-                <Border x:Name="BrandLogoFrame" DockPanel.Dock="Left" Width="54" Height="54" CornerRadius="11"
+                <Border x:Name="BrandLogoFrame" Grid.Column="0" Width="52" Height="52" CornerRadius="11"
                         BorderBrush="#22D3EE" BorderThickness="1.2" Margin="0,0,14,0" VerticalAlignment="Center"
                         Background="#0A0F24"/>
 
-                <!-- Right: Environment Summary + Crisp Flutter Vector Logo -->
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-                        <TextBlock x:Name="EnvInfoText" FontSize="11.5" FontWeight="Medium" Foreground="#CBD5E1" TextAlignment="Right"/>
-                        <TextBlock x:Name="PathInfoText" FontSize="11" Foreground="#64748B" TextAlignment="Right" Margin="0,3,0,0"/>
+                <!-- Center: Title + Kernel Tech Pill + Responsive Subtitle -->
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Flutter Environment Installer" FontSize="18.5" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                        <Border Background="#0E2A47" BorderBrush="#22D3EE" BorderThickness="1" CornerRadius="9" Padding="7,2" VerticalAlignment="Center">
+                            <TextBlock Text="KERNEL TECH" FontSize="9.5" FontWeight="Bold" Foreground="#22D3EE"/>
+                        </Border>
+                    </WrapPanel>
+                    <TextBlock Text="One-click offline Flutter, Android SDK, Gradle &amp; IDE setup for Windows"
+                               FontSize="11.5" Foreground="#94A3B8" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+
+                <!-- Right: Constrained Environment Summary + Crisp Flutter Vector Logo -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0" MaxWidth="250">
+                        <TextBlock x:Name="EnvInfoText" FontSize="11.5" FontWeight="Medium" Foreground="#CBD5E1" TextAlignment="Right" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="PathInfoText" FontSize="11" Foreground="#64748B" TextAlignment="Right" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                     <!-- Official Flutter Ribbon Vector Emblem -->
-                    <Border Background="#0B162C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="9" Width="38" Height="38" Padding="7">
+                    <Border Background="#0B162C" BorderBrush="#1E3A5F" BorderThickness="1" CornerRadius="9" Width="38" Height="38" Padding="7" VerticalAlignment="Center">
                         <Viewbox Stretch="Uniform">
                             <Canvas Width="24" Height="24">
                                 <Polygon Points="14.3,2 4.3,12 7.4,15.1 20.5,2" Fill="#54C5F8"/>
@@ -261,23 +364,11 @@
                         </Viewbox>
                     </Border>
                 </StackPanel>
-
-                <!-- Center: Title + Kernel Tech Pill + Expressive Subtitle -->
-                <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="Flutter Environment Installer" FontSize="19.5" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
-                        <Border Background="#0E2A47" BorderBrush="#22D3EE" BorderThickness="1" CornerRadius="9" Padding="8,2" Margin="10,1,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="KERNEL TECH" FontSize="9.5" FontWeight="Bold" Foreground="#22D3EE"/>
-                        </Border>
-                    </StackPanel>
-                    <TextBlock Text="One-click offline Flutter, Android SDK, Gradle &amp; IDE provisioning for Windows"
-                               FontSize="12" Foreground="#94A3B8" Margin="0,4,0,0"/>
-                </StackPanel>
-            </DockPanel>
+            </Grid>
         </Border>
 
         <!-- Package Source & Existing Installations -->
-        <Border Grid.Row="1" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
+        <Border x:Name="PackageSourceCard" Grid.Row="1" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,10">
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -307,8 +398,8 @@
         </Border>
 
         <!-- Collapsible Advanced Options -->
-        <Border Grid.Row="2" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="8" Padding="14,7" Margin="0,0,0,10">
-            <Expander Header="Advanced Configuration (Custom Directories, PATH Scope, SDK Strategy)" Foreground="#CBD5E1" FontSize="12" FontWeight="Medium" IsExpanded="False" FocusVisualStyle="{x:Null}">
+        <Border x:Name="AdvancedCard" Grid.Row="2" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="8" Padding="14,7" Margin="0,0,0,10">
+            <Expander x:Name="AdvExpander" Header="Advanced Configuration (Custom Directories, PATH Scope, SDK Strategy)" Foreground="#CBD5E1" FontSize="12" FontWeight="Medium" IsExpanded="False" FocusVisualStyle="{x:Null}">
                 <Grid Margin="0,10,0,4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -332,12 +423,12 @@
 
                     <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,2,0,0">
                         <TextBlock Text="PATH Scope:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="CmbPathScope" Width="210" Margin="0,0,22,0" SelectedIndex="0" FontSize="12">
+                        <ComboBox x:Name="CmbPathScope" Style="{StaticResource DarkComboBox}" Width="215" Margin="0,0,20,0" SelectedIndex="0">
                             <ComboBoxItem Content="User (Current user, no admin)"/>
                             <ComboBoxItem Content="Machine (System-wide, admin)"/>
                         </ComboBox>
                         <TextBlock Text="SDK Mode:" Foreground="#94A3B8" VerticalAlignment="Center" FontSize="12" Margin="0,0,10,0"/>
-                        <ComboBox x:Name="CmbMode" Width="235" SelectedIndex="0" FontSize="12">
+                        <ComboBox x:Name="CmbMode" Style="{StaticResource DarkComboBox}" Width="235" SelectedIndex="0">
                             <ComboBoxItem Content="Offline (Local SDK &amp; Gradle)"/>
                             <ComboBoxItem Content="Official (Android Studio SDK)"/>
                         </ComboBox>
@@ -352,13 +443,13 @@
         <!-- Main Body: Components + Live Log -->
         <Grid Grid.Row="3" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="370"/>
+                <ColumnDefinition Width="348"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
             <!-- Components Card -->
-            <Border Grid.Column="0" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="14,12">
+            <Border x:Name="ComponentsCard" Grid.Column="0" Background="#111A2E" BorderBrush="#1F2E4A" BorderThickness="1" CornerRadius="10" Padding="14,12">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="COMPONENTS TO INSTALL" FontSize="10.5" FontWeight="Bold" Foreground="#22D3EE" Margin="0,0,0,8"/>

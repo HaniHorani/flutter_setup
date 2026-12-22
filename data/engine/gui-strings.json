@@ -2,6 +2,8 @@
   "BrowseFlutter": "Select parent directory for Flutter SDK installation",
   "BrowseSdk": "Select target directory for Android SDK",
   "RequiredTooltip": "Core component required by Flutter",
+  "StartingDryRun": "Starting installation plan preview...",
+  "StartingInstall": "Starting Flutter environment setup...",
   "Stage1": "Stage 1/2: Inspecting system and building installation plan...",
   "Stage2": "Stage 2/2: Installing selected components...",
   "Summary": "Running final verification and flutter doctor...",
@@ -15,5 +17,6 @@
   "DryRunBadge": "Previewing...",
   "InstallingBadge": "Installing...",
   "UpdatingBadge": "Checking Update...",
-  "CopiedLabel": "Offline build commands copied to clipboard (flutter create --offline & build apk)!"
+  "CopiedLabel": "Offline build commands copied to clipboard (flutter create --offline & build apk)!",
+  "ClipboardError": "Clipboard is busy — copy the commands from README.md or retry."
 }

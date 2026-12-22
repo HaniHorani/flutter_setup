@@ -40,6 +40,9 @@ try {
         Write-SetupLog -Message "Internet connection is required to synchronize the offline kit." -Level FAIL
         throw "No internet connection."
     }
+    if (-not $SkipDownloads -and -not (Test-GoogleReachable -TimeoutSeconds 4)) {
+        Write-SetupLog -Message "Google servers (storage.googleapis.com) appear unreachable without VPN; Flutter online download check may fall back to local files." -Level WARN
+    }
 
     # 1. Check & download latest packages
     $targets = @(

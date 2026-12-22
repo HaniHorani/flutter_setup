@@ -1,12 +1,13 @@
-# Universal Flutter Installer (Windows 10/11)
+# Kernel Tech — Universal Flutter Environment Installer (Windows 10/11)
 
 مثبّت شامل ومبسّط يجهّز بيئة تطوير **Flutter** كاملة على **أي جهاز Windows 10/11 (64-bit)** — بإنترنت أو **بدون إنترنت أو VPN**.
 
 ## التشغيل السريع (Quick Start)
 
-1. انقر مرتين على **`Install-Flutter.bat`** لتفتح واجهة التثبيت الرسومية (لا تحتاج أي برامج إضافية).
-2. اختر المكوّنات المطلوبة واضغط **"ابدأ التثبيت الآن"**.
-3. بعد الانتهاء، افتح نافذة Terminal جديدة وجرّب إنشاء وبناء أول تطبيق بدون إنترنت:
+1. انقر مرتين على **`Install-Flutter.bat`** لتفتح واجهة التثبيت الرسومية (تُغلق نافذة التيرمنال فوراً ولا تحتاج أي برامج إضافية).
+2. اختر المكوّنات المطلوبة واضغط **"Preview Plan"** للمعاينة أو **"Start Installation"** للبدء فوراً.
+3. يمكنك الضغط على **"Check App Update"** لسحب آخر تحديثات المحرّك بأمان عبر `git pull --ff-only` دون المساس بحزم `data\packages\`.
+4. بعد الانتهاء، افتح نافذة Terminal جديدة وجرّب إنشاء وبناء أول تطبيق بدون إنترنت:
    ```cmd
    flutter create --offline my_app
    cd my_app
@@ -31,7 +32,7 @@ flutter_setup/
   ```bat
   Install-Flutter.bat -DryRun -Offline
   ```
-- تشغيل اختبارات الوحدة والتكامل (54 اختباراً):
+- تشغيل اختبارات الوحدة والتكامل والواجهة الشاملة:
   ```powershell
   powershell -NoProfile -ExecutionPolicy Bypass -File ".\data\engine\tests\Run-AllTests.ps1"
   ```
