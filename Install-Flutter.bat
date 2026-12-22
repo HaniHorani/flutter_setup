@@ -1,12 +1,11 @@
 @echo off
 REM Universal Flutter Installer Launcher
-REM Double-click to open the graphical installer (WPF, zero dependencies).
+REM Double-click to open the graphical installer (terminal closes immediately).
 REM Pass any arguments (e.g. Install-Flutter.bat -DryRun -Offline) to run in CLI mode.
 
 if not "%~1"=="" goto :cli
 
-powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0data\engine\gui.ps1"
-if errorlevel 1 goto :cli
+start "" powershell.exe -NoProfile -STA -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0data\engine\gui.ps1"
 exit /b 0
 
 :cli
