@@ -421,6 +421,7 @@ $script:Timer.Add_Tick({
         $script:ActiveEventNames = @()
         $code = $script:ActiveProcess.ExitCode
         $taskType = $script:ActiveTaskType
+        try { $script:ActiveProcess.Dispose() } catch { }
         $script:ActiveProcess = $null
         $script:ActiveTaskType = "None"
         Set-ConfigControlsEnabled -Enabled $true
@@ -508,10 +509,10 @@ function Start-SetupRun {
     $validationBanner.Visibility = [System.Windows.Visibility]::Collapsed
     $validationBanner.Text = ""
     foreach ($field in @(
-        @{ Label = "Flutter Root"; Text = $txtFlutterRoot.Text },
-        @{ Label = "Android SDK";  Text = $txtSdkRoot.Text }
+        @{ Label = "Flutter Root"; Text = $txtFlutterRoot.Text; Destructive = $false },
+        @{ Label = "Android SDK";  Text = $txtSdkRoot.Text;     Destructive = $true }
     )) {
-        $vRes = Test-ValidInstallPath -Path $field.Text
+        $vRes = Test-ValidInstallPath -Path $field.Text -DisallowDestructiveRoot:$field.Destructive
         if (-not $vRes.Valid) {
             $msg = "$($field.Label): $($vRes.Error)"
             $validationBanner.Text = $msg
@@ -529,6 +530,22 @@ function Start-SetupRun {
             $validationBanner.Visibility = [System.Windows.Visibility]::Visible
             if ($advExpander) { $advExpander.IsExpanded = $true }
         }
+    }
+
+    # Check FlutterRoot vs AndroidSdkRoot overlap (prevents AndroidSdk -ReplaceTarget from wiping Flutter!)
+    $effPaths = Get-SafeInstallPaths `
+        -CustomFlutterRoot (Normalize-DirectoryPath -Path $txtFlutterRoot.Text) `
+        -CustomAndroidSdkRoot (Normalize-DirectoryPath -Path $txtSdkRoot.Text)
+    $comboCheck = Test-InstallPathsSafeCombination -FlutterRoot $effPaths.FlutterRoot -AndroidSdkRoot $effPaths.AndroidSdkRoot
+    if (-not $comboCheck.Valid) {
+        $validationBanner.Text = $comboCheck.Error
+        $validationBanner.Foreground = $brushConverter.ConvertFromString("#FCA5A5")
+        $validationBanner.Visibility = [System.Windows.Visibility]::Visible
+        if ($advExpander) { $advExpander.IsExpanded = $true }
+        $progressLabel.Text = $comboCheck.Error
+        Set-StatusBadgeState -Text $strings.InvalidInputBadge -Tone "Red"
+        $logBox.Text = "[FAIL] $($comboCheck.Error)`r`n"
+        return
     }
 
     $logBox.Clear()
@@ -633,6 +650,7 @@ $window.Add_Closing({
             return
         }
         Stop-ProcessTree -ProcessId $script:ActiveProcess.Id
+        try { $script:ActiveProcess.Dispose() } catch { }
         $script:ActiveProcess = $null
     }
     $script:Timer.Stop()
@@ -647,6 +665,10 @@ try {
 } finally {
     if ($script:ActiveProcess -and -not $script:ActiveProcess.HasExited) {
         Stop-ProcessTree -ProcessId $script:ActiveProcess.Id
+    }
+    if ($script:ActiveProcess) {
+        try { $script:ActiveProcess.Dispose() } catch { }
+        $script:ActiveProcess = $null
     }
     if ($script:Timer) { $script:Timer.Stop() }
     foreach ($evName in $script:ActiveEventNames) {

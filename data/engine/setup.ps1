@@ -188,10 +188,10 @@ try {
 
     # 2. Validate custom path arguments upfront before doing any work
     foreach ($pair in @(
-        @{ Label = "FlutterRoot";    Val = $FlutterRoot },
-        @{ Label = "AndroidSdkRoot"; Val = $AndroidSdkRoot }
+        @{ Label = "FlutterRoot";    Val = $FlutterRoot;    Destructive = $false },
+        @{ Label = "AndroidSdkRoot"; Val = $AndroidSdkRoot; Destructive = $true }
     )) {
-        $valRes = Test-ValidInstallPath -Path $pair.Val
+        $valRes = Test-ValidInstallPath -Path $pair.Val -DisallowDestructiveRoot:$pair.Destructive
         if (-not $valRes.Valid) {
             Write-SetupLog -Message "Invalid -$($pair.Label) '$($pair.Val)': $($valRes.Error)" -Level FAIL
             throw "Invalid -$($pair.Label): $($valRes.Error)"
@@ -201,9 +201,14 @@ try {
         }
     }
 
-    # 3. Elevation & safe paths
+    # 3. Elevation & safe paths (plus overlap safety guard)
     $elevationType = Get-UserElevationType
     $paths = Get-SafeInstallPaths -CustomFlutterRoot $FlutterRoot -CustomAndroidSdkRoot $AndroidSdkRoot
+    $comboRes = Test-InstallPathsSafeCombination -FlutterRoot $paths.FlutterRoot -AndroidSdkRoot $paths.AndroidSdkRoot
+    if (-not $comboRes.Valid) {
+        Write-SetupLog -Message "Unsafe install paths: $($comboRes.Error)" -Level FAIL
+        throw $comboRes.Error
+    }
     if ($paths.Redirected) {
         Write-SetupLog -Message "User profile contains spaces or non-ASCII characters. Redirecting install paths to C:\src." -Level WARN
     }
