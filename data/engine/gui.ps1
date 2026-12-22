@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Modern Zero-Dependency WPF Graphical Installer for Universal Flutter Setup.

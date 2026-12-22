@@ -365,6 +365,13 @@ try {
         Write-SetupLog -Message "UAC declined; continuing in user-space where possible." -Level WARN
     }
 
+    # Prevent UnauthorizedAccessException on HKLM if Machine scope requested without Full Admin token
+    if ($ctx.PathScope -eq "Machine" -and $elevationType -ne "Full") {
+        Write-SetupLog -Message "Machine PATH scope requires Administrator rights - falling back safely to User scope." -Level WARN
+        $ctx.PathScope = "User"
+        $PathScope = "User"
+    }
+
     # 7. Locking processes check (upfront before Stage 2)
     if ($plannedActive.Count -gt 0) {
         $locking = @(Get-LockingProcesses)
@@ -393,23 +400,32 @@ try {
         }
     }
 
-    # Per-drive disk space check for planned local archives
+    # Per-drive disk space check for ALL distinct target drives (handles custom FlutterRoot / AndroidSdkRoot on D:\ etc.)
     if ($plannedActive.Count -gt 0) {
-        $totalReqGB = 2
+        $driveReqs = @{}
         foreach ($p in $plannedActive) {
-            if ($p.Source -and $p.Source.LocalPath -and (Test-Path $p.Source.LocalPath)) {
-                $szBytes = (Get-Item $p.Source.LocalPath).Length
-                $totalReqGB += Get-RequiredDiskSpaceGB -ArchiveBytes $szBytes -MinimumGB 1
-            } else {
-                $totalReqGB += 2
+            $targetPath = switch ($p.Component.Name) {
+                "AndroidSdk" { $paths.AndroidSdkRoot }
+                "Gradle"     { $paths.GradleParent }
+                "PubCache"   { $paths.PubCacheDir }
+                default      { $paths.FlutterRoot }
             }
+            $qual = try { (Split-Path -Path $targetPath -Qualifier).TrimEnd(':').ToUpperInvariant() } catch { "C" }
+            if ([string]::IsNullOrWhiteSpace($qual)) { $qual = "C" }
+            $req = if ($p.Source -and $p.Source.LocalPath -and (Test-Path $p.Source.LocalPath)) {
+                Get-RequiredDiskSpaceGB -ArchiveBytes (Get-Item $p.Source.LocalPath).Length -MinimumGB 1
+            } else { 2 }
+            if (-not $driveReqs.ContainsKey($qual)) { $driveReqs[$qual] = @{ Path = $targetPath; GB = 1 } }
+            $driveReqs[$qual].GB += $req
         }
-        $diskRes = Test-DriveDiskSpace -TargetPath $paths.FlutterRoot -RequiredGB $totalReqGB
-        if (-not $diskRes.Ok) {
-            Write-SetupLog -Message "Insufficient disk space on $($diskRes.Drive): ($($diskRes.FreeGB) GB free, ~$($diskRes.RequiredGB) GB required)." -Level FAIL
-            throw "Insufficient disk space."
+        foreach ($drv in $driveReqs.Keys) {
+            $diskRes = Test-DriveDiskSpace -TargetPath $driveReqs[$drv].Path -RequiredGB $driveReqs[$drv].GB
+            if (-not $diskRes.Ok) {
+                Write-SetupLog -Message "Insufficient disk space on $($diskRes.Drive): ($($diskRes.FreeGB) GB free, ~$($diskRes.RequiredGB) GB required)." -Level FAIL
+                throw "Insufficient disk space on drive $($diskRes.Drive):."
+            }
+            Write-SetupLog -Message "Disk space OK on $($diskRes.Drive): ($($diskRes.FreeGB) GB free, ~$($diskRes.RequiredGB) GB required)." -Level OK
         }
-        Write-SetupLog -Message "Disk space OK on $($diskRes.Drive): ($($diskRes.FreeGB) GB free, ~$($diskRes.RequiredGB) GB required)." -Level OK
     }
 
     # For standard (non-admin) users, run UAC-only installers (AndroidStudio .exe) first while user/admin is present
@@ -437,8 +453,13 @@ try {
 
         if ($item.Action -eq "Skip") {
             Write-SetupLog -Message "$($comp.DisplayName): SKIP ($($item.Note))" -Level SKIP
-            $statusByName[$comp.Name] = "Healthy"
-            $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (Healthy)"; Source = "Existing"; Path = $item.TestResult.Path })
+            if ($item.TestResult.State -eq "Skipped") {
+                $statusByName[$comp.Name] = "SkippedByUser"
+                $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (User)"; Source = "-"; Path = "-" })
+            } else {
+                $statusByName[$comp.Name] = "Healthy"
+                $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (Healthy)"; Source = "Existing"; Path = $item.TestResult.Path })
+            }
             continue
         }
 
@@ -453,18 +474,18 @@ try {
             continue
         }
 
-        # Check DependsOn
-        $depFailed = $null
+        # Check DependsOn (skip if dependency failed OR was explicitly skipped by user while not installed)
+        $depBlocked = $null
         foreach ($dep in $comp.DependsOn) {
-            if ($statusByName.ContainsKey($dep) -and $statusByName[$dep] -eq "Failed") {
-                $depFailed = $dep
+            if ($statusByName.ContainsKey($dep) -and $statusByName[$dep] -in @("Failed", "SkippedByUser")) {
+                $depBlocked = $dep
                 break
             }
         }
-        if ($depFailed) {
-            Write-SetupLog -Message "$($comp.DisplayName): Skipped because dependency '$depFailed' failed." -Level WARN
+        if ($depBlocked) {
+            Write-SetupLog -Message "$($comp.DisplayName): Skipped because dependency '$depBlocked' was not installed." -Level WARN
             $statusByName[$comp.Name] = "Failed"
-            $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (Dep Failed)"; Source = "-"; Path = "Needs $depFailed" })
+            $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (Dep Missing)"; Source = "-"; Path = "Needs $depBlocked" })
             continue
         }
 

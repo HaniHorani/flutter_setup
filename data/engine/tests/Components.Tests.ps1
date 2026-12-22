@@ -60,6 +60,16 @@ Describe "components/*.ps1" {
             $found = Find-AndroidSdkRoot -BaseSdkPath $empty
             $found | Should BeNullOrEmpty
         }
+
+        It "reports Broken when platform-tools exists but platforms folder is empty" {
+            $halfSdk = Join-Path $TestDrive "sdk_no_platforms"
+            New-Item -ItemType Directory -Path (Join-Path $halfSdk "platform-tools") -Force | Out-Null
+            Set-Content -Path (Join-Path $halfSdk "platform-tools\adb.exe") -Value "exe"
+
+            $comp = New-AndroidSdkComponent
+            $ctx = [PSCustomObject]@{ Paths = [PSCustomObject]@{ AndroidSdkRoot = $halfSdk } }
+            (& $comp.Test $ctx).State | Should Be "Broken"
+        }
     }
 
     Context "AndroidStudio NSIS argument formatting & plugin detection" {

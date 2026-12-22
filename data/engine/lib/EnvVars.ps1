@@ -133,10 +133,10 @@ function Add-RegistryPathEntries {
 
     if ($merged.Added.Count -gt 0) {
         Set-RegistryPathValue -Hive $target.Hive -SubKey $target.SubKey -ValueName "Path" -Value $merged.MergedPath
-        # Also update current process PATH immediately
-        $procMerged = Merge-PathEntries -CurrentRawPath $env:Path -EntriesToAdd $merged.Added
-        $env:Path = $procMerged.MergedPath
     }
+    # Always sync entries into current process PATH so subsequent commands in this session find them immediately
+    $procMerged = Merge-PathEntries -CurrentRawPath $env:Path -EntriesToAdd $Entries -RequireExisting:$RequireExisting
+    $env:Path = $procMerged.MergedPath
     return $merged.Added
 }
 

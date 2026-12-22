@@ -139,11 +139,15 @@ function New-FlutterComponent {
                 Remove-RegistryPathEntries -Pattern "*\flutter\bin" -Scope $Ctx.PathScope
                 Add-RegistryPathEntries -Entries @($flutterBin) -Scope $Ctx.PathScope -RequireExisting | Out-Null
 
-                # Prevent Git 'dubious ownership' error when extracted under elevated Admin token
+                # Prevent Git 'dubious ownership' error without duplicating entries in .gitconfig
                 $gitExe = Find-GitExecutable
                 if ($gitExe) {
                     $safeDir = $flutterDir -replace '\\', '/'
-                    Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("config", "--global", "--add", "safe.directory", $safeDir) -TimeoutSeconds 10 | Out-Null
+                    $existingSafe = Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("config", "--global", "--get-all", "safe.directory") -TimeoutSeconds 10
+                    $alreadySafe = ($existingSafe.ExitCode -eq 0) -and ($existingSafe.StdOut -split "`r?`n" | Where-Object { $_.Trim().ToLowerInvariant() -eq $safeDir.ToLowerInvariant() })
+                    if (-not $alreadySafe) {
+                        Invoke-ExternalProcess -FilePath $gitExe -ArgumentList @("config", "--global", "--add", "safe.directory", $safeDir) -TimeoutSeconds 10 | Out-Null
+                    }
                 }
             }
         }

@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Android Studio + Flutter/Dart plugins component (optional).
@@ -212,7 +212,10 @@ function New-AndroidStudioComponent {
             }
 
             # Install Flutter & Dart plugins (offline archive first, then online)
-            Install-AndroidStudioFlutterPlugins -Ctx $Ctx -StudioDir $studioDir | Out-Null
+            $plugOk = Install-AndroidStudioFlutterPlugins -Ctx $Ctx -StudioDir $studioDir
+            if ($Source.PluginsOnly -and -not $plugOk) {
+                return [PSCustomObject]@{ Success = $false; Path = $studioDir; Error = "Failed to install Android Studio Flutter/Dart plugins." }
+            }
 
             return [PSCustomObject]@{ Success = $true; Path = $studioDir; Error = "" }
         }

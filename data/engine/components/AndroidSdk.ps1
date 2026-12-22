@@ -57,6 +57,9 @@ function New-AndroidSdkComponent {
                 return [PSCustomObject]@{ State = "Missing"; Version = $null; Path = $Ctx.Paths.AndroidSdkRoot; Detail = "platform-tools\adb.exe not found" }
             }
             $platforms = @(Get-ChildItem -Path (Join-Path $sdkRoot "platforms") -Directory -ErrorAction SilentlyContinue)
+            if ($platforms.Count -eq 0) {
+                return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $sdkRoot; Detail = "platform-tools found at $sdkRoot but no Android platforms installed" }
+            }
             $detail = "SDK at $sdkRoot ($($platforms.Count) platforms)"
             return [PSCustomObject]@{ State = "Healthy"; Version = $null; Path = $sdkRoot; Detail = $detail }
         }
