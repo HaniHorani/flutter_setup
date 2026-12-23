@@ -25,6 +25,38 @@ function Find-AndroidSdkRoot {
     return $null
 }
 
+function Get-HighestInstalledAndroidApi {
+    param([Parameter(Mandatory = $true)][string]$SdkRoot)
+    $platDir = Join-Path $SdkRoot "platforms"
+    if (-not (Test-Path $platDir)) { return 0 }
+    $highest = 0
+    foreach ($d in (Get-ChildItem -Path $platDir -Directory -ErrorAction SilentlyContinue)) {
+        if ($d.Name -match '^android-(\d+)') {
+            $num = [int]$Matches[1]
+            if ($num -gt $highest) { $highest = $num }
+        }
+    }
+    return $highest
+}
+
+function Get-ExpectedAndroidSdkReqsForFlutter {
+    param([string]$FlutterRoot)
+    if ([string]::IsNullOrWhiteSpace($FlutterRoot)) { return $null }
+    $extKt = Join-Path $FlutterRoot "flutter\packages\flutter_tools\gradle\src\main\kotlin\FlutterExtension.kt"
+    if (-not (Test-Path $extKt)) { return $null }
+    try {
+        $txt = Get-Content -Path $extKt -Raw -ErrorAction Stop
+        $api = 0
+        $ndk = $null
+        if ($txt -match 'compileSdkVersion[^=]*=\s*(\d+)') { $api = [int]$Matches[1] }
+        if ($txt -match 'ndkVersion[^=]*=\s*"([^"]+)"') { $ndk = $Matches[1] }
+        if ($api -gt 0 -or $ndk) {
+            return [PSCustomObject]@{ CompileSdk = $api; NdkVersion = $ndk }
+        }
+    } catch { }
+    return $null
+}
+
 function Find-JavaHomeForAndroid {
     if ($env:JAVA_HOME -and (Test-Path (Join-Path $env:JAVA_HOME "bin\java.exe"))) {
         return $env:JAVA_HOME
@@ -60,6 +92,23 @@ function New-AndroidSdkComponent {
             if ($platforms.Count -eq 0) {
                 return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $sdkRoot; Detail = "platform-tools found at $sdkRoot but no Android platforms installed" }
             }
+            # Detect outdated pre-existing Android SDKs (missing required API level, cmdline-tools, build-tools, or NDK)
+            $flReqs = if ($Ctx.Paths -and $Ctx.Paths.FlutterRoot) { Get-ExpectedAndroidSdkReqsForFlutter -FlutterRoot $Ctx.Paths.FlutterRoot } else { $null }
+            if ($flReqs) {
+                $highestApi = Get-HighestInstalledAndroidApi -SdkRoot $sdkRoot
+                if ($flReqs.CompileSdk -gt 0 -and $highestApi -lt $flReqs.CompileSdk) {
+                    return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $sdkRoot; Detail = "Old Android SDK (highest API $highestApi; Flutter requires android-$($flReqs.CompileSdk))" }
+                }
+                if (-not (Test-Path (Join-Path $sdkRoot "cmdline-tools\latest\bin\sdkmanager.bat"))) {
+                    return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $sdkRoot; Detail = "Old Android SDK missing cmdline-tools\latest" }
+                }
+                if (@(Get-ChildItem -Path (Join-Path $sdkRoot "build-tools") -Directory -ErrorAction SilentlyContinue).Count -eq 0) {
+                    return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $sdkRoot; Detail = "Old Android SDK missing build-tools" }
+                }
+                if ($Ctx.Mode -eq "Offline" -and $flReqs.NdkVersion -and -not (Test-Path (Join-Path $sdkRoot "ndk\$($flReqs.NdkVersion)"))) {
+                    return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $sdkRoot; Detail = "Old Android SDK missing required NDK $($flReqs.NdkVersion)" }
+                }
+            }
             $detail = "SDK at $sdkRoot ($($platforms.Count) platforms)"
             return [PSCustomObject]@{ State = "Healthy"; Version = $null; Path = $sdkRoot; Detail = $detail }
         }
@@ -89,7 +138,17 @@ function New-AndroidSdkComponent {
                 if (-not $extractor) {
                     return [PSCustomObject]@{ Success = $false; Path = $null; Error = "No extractor available for $($Source.LocalPath)" }
                 }
-                $exRes = Expand-ArchiveAtomic -ArchivePath $Source.LocalPath -DestinationPath $dest -Extractor $extractor -ExpectedMarkerRelativePath "platform-tools\adb.exe" -ReplaceTarget
+                # When upgrading an existing older Android SDK (without -Force), merge non-destructively
+                # into the existing SDK root so pre-existing older platforms/emulators stay safe while
+                # modern platforms/build-tools/cmdline-tools/NDK are updated cleanly!
+                # When -Force is checked (or on a clean PC), replace cleanly via atomic staging.
+                $existingRoot = Find-AndroidSdkRoot -BaseSdkPath $dest
+                if ($existingRoot -and -not $Ctx.Force) {
+                    Write-SetupLog -Message "Upgrading existing Android SDK in-place (preserving older platforms): $existingRoot" -Level INFO
+                    $exRes = Expand-ArchiveAtomic -ArchivePath $Source.LocalPath -DestinationPath $existingRoot -Extractor $extractor -ExpectedMarkerRelativePath "platform-tools\adb.exe" -MergeIntoDestination
+                } else {
+                    $exRes = Expand-ArchiveAtomic -ArchivePath $Source.LocalPath -DestinationPath $dest -Extractor $extractor -ExpectedMarkerRelativePath "platform-tools\adb.exe" -ReplaceTarget
+                }
                 if (-not $exRes.Success) {
                     return [PSCustomObject]@{ Success = $false; Path = $null; Error = $exRes.Error }
                 }

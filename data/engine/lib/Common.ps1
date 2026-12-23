@@ -524,3 +524,24 @@ function Test-DirectoryWritable {
         return $false
     }
 }
+
+function Remove-DirectoryForce {
+    <#
+    .SYNOPSIS
+        Reliably deletes directories even when nested paths exceed Windows MAX_PATH (260 chars),
+        such as Gradle's docs\kotlin-dsl\ documentation tree.
+    #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path $Path)) { return }
+    Remove-Item -Path $Path -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $Path) {
+        $emptyTmp = Join-Path $env:TEMP ("fsetup_clr_" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+        try {
+            New-Item -ItemType Directory -Path $emptyTmp -Force | Out-Null
+            Invoke-ExternalProcess -FilePath "robocopy.exe" -RawArguments "`"$emptyTmp`" `"$Path`" /MIR /R:1 /W:1 /NFL /NDL /NJH /NJS /NP" | Out-Null
+            Remove-Item -Path $Path -Recurse -Force -ErrorAction SilentlyContinue
+        } finally {
+            if (Test-Path $emptyTmp) { Remove-Item -Path $emptyTmp -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+}

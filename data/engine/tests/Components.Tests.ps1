@@ -166,4 +166,51 @@ Describe "components/*.ps1" {
             (& $comp.Verify $ctx).Success | Should Be $false
         }
     }
+
+    Context "Old pre-existing Gradle & Android SDK upgrade/repair detection" {
+        It "flags Gradle as Broken when required Gradle 9.5.0 distribution is missing or missing gradle-daemon-protocol JAR" {
+            $fakeFlRoot = Join-Path $TestDrive "fl_reqs"
+            $utilsDir = Join-Path $fakeFlRoot "flutter\packages\flutter_tools\lib\src\android"
+            New-Item -ItemType Directory -Path $utilsDir -Force | Out-Null
+            Set-Content -Path (Join-Path $utilsDir "gradle_utils.dart") -Value "const templateDefaultGradleVersion = '9.5.0';"
+
+            # Case 1: Old Gradle 8.x cache (missing 9.5.0)
+            $oldGradle = Join-Path $TestDrive "old_gradle\.gradle"
+            New-Item -ItemType Directory -Path (Join-Path $oldGradle "caches\modules-2\files-2.1\foo"), (Join-Path $oldGradle "wrapper\dists\gradle-8.3-all\abc") -Force | Out-Null
+            $comp = New-GradleComponent
+            $ctxOld = [PSCustomObject]@{ Paths = [PSCustomObject]@{ FlutterRoot = $fakeFlRoot; GradleParent = (Join-Path $TestDrive "old_gradle"); GradleUserHome = $null } }
+            (& $comp.Test $ctxOld).State | Should Be "Broken"
+
+            # Case 2: Corrupted Gradle 9.5.0 missing gradle-daemon-protocol-9.5.0.jar
+            $corruptLib = Join-Path $oldGradle "wrapper\dists\gradle-9.5.0-all\xyz\gradle-9.5.0\lib"
+            New-Item -ItemType Directory -Path $corruptLib -Force | Out-Null
+            Set-Content -Path (Join-Path $corruptLib "gradle-core-9.5.0.jar") -Value "jar"
+            (& $comp.Test $ctxOld).State | Should Be "Broken"
+
+            # Case 3: Complete Gradle 9.5.0 with both gradle-daemon-protocol & gradle-native JARs
+            Set-Content -Path (Join-Path $corruptLib "gradle-daemon-protocol-9.5.0.jar") -Value "jar"
+            Set-Content -Path (Join-Path $corruptLib "gradle-native-9.5.0.jar") -Value "jar"
+            (& $comp.Test $ctxOld).State | Should Be "Healthy"
+            (& $comp.Verify $ctxOld).Success | Should Be $true
+        }
+
+        It "flags old Android SDK (API 33 only) as Broken when Flutter requires compileSdk 36, and Healthy once upgraded" {
+            $fakeFlRoot = Join-Path $TestDrive "fl_sdk_reqs"
+            $ktDir = Join-Path $fakeFlRoot "flutter\packages\flutter_tools\gradle\src\main\kotlin"
+            New-Item -ItemType Directory -Path $ktDir -Force | Out-Null
+            Set-Content -Path (Join-Path $ktDir "FlutterExtension.kt") -Value 'val compileSdkVersion: Int = 36'
+
+            $oldSdk = Join-Path $TestDrive "old_sdk"
+            New-Item -ItemType Directory -Path (Join-Path $oldSdk "platform-tools"), (Join-Path $oldSdk "platforms\android-33"), (Join-Path $oldSdk "cmdline-tools\latest\bin"), (Join-Path $oldSdk "build-tools\33.0.0") -Force | Out-Null
+            Set-Content -Path (Join-Path $oldSdk "platform-tools\adb.exe") -Value "adb"
+            Set-Content -Path (Join-Path $oldSdk "cmdline-tools\latest\bin\sdkmanager.bat") -Value "bat"
+
+            $comp = New-AndroidSdkComponent
+            $ctxSdk = [PSCustomObject]@{ Mode = "Offline"; Paths = [PSCustomObject]@{ FlutterRoot = $fakeFlRoot; AndroidSdkRoot = $oldSdk } }
+            (& $comp.Test $ctxSdk).State | Should Be "Broken"
+
+            New-Item -ItemType Directory -Path (Join-Path $oldSdk "platforms\android-36") -Force | Out-Null
+            (& $comp.Test $ctxSdk).State | Should Be "Healthy"
+        }
+    }
 }

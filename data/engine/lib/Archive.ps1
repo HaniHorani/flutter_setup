@@ -316,7 +316,7 @@ function Expand-ArchiveAtomic {
         }
     } finally {
         if (Test-Path $stagingDir) {
-            Remove-Item -Path $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-DirectoryForce -Path $stagingDir
         }
         if (Test-Path $errLog) {
             Remove-Item -Path $errLog -Force -ErrorAction SilentlyContinue

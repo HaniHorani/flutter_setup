@@ -52,12 +52,41 @@ Describe "lib/KitBuilder.ps1" {
     }
 
     Context "Format-WinRARPackArguments" {
-        It "builds WinRAR pack command with exclusion flags and target archive" {
-            $args = Format-WinRARPackArguments -ArchivePath "C:\kit\Android.rar.part" -SourcePath "C:\Sdk" -Exclusions @(".temp", "*.lock")
+        It "uses directory-boundary exclusions (never -x*name* substring wildcards that destroy JARs/templates)" {
+            $args = Format-WinRARPackArguments -ArchivePath "C:\kit\Android.rar.part" -SourcePath "C:\Sdk" -Exclusions @(".temp", "daemon", "*.lock")
             $args | Should Match '^a -r -ep1 -m3 -dh -y -ibck -inul'
-            $args | Should Match '-x\*\.temp\*'
+            $args | Should Match '-x\*\\\.temp'
+            $args | Should Match '-x\*\\daemon\\\*'
+            $args | Should Not Match '-x\*daemon\*'
+            $args | Should Not Match '-x\*\.temp\*'
             $args | Should Match '-x\*\.lock'
             $args | Should Match '"C:\\kit\\Android\.rar\.part"'
+        }
+
+        It "preserves gradle-daemon-protocol.jar, gradle-native.jar, and AndroidManifest.template while excluding real daemon/.temp folders" {
+            $winrar = Get-WinRARExecutable
+            if (-not $winrar) { return }
+            $src = Join-Path $TestDrive "pack_src"
+            $dst = Join-Path $TestDrive "pack_out"
+            New-Item -ItemType Directory -Path (Join-Path $src "lib"), (Join-Path $src "daemon"), (Join-Path $src "platforms\android-36\templates"), (Join-Path $src ".temp") -Force | Out-Null
+            Set-Content -Path (Join-Path $src "lib\gradle-daemon-protocol-9.5.0.jar") -Value "jar1"
+            Set-Content -Path (Join-Path $src "lib\gradle-native-9.5.0.jar") -Value "jar2"
+            Set-Content -Path (Join-Path $src "platforms\android-36\templates\AndroidManifest.template") -Value "tpl"
+            Set-Content -Path (Join-Path $src "daemon\registry.bin") -Value "junk"
+            Set-Content -Path (Join-Path $src ".temp\dl.tmp") -Value "junk"
+
+            $arc = Join-Path $TestDrive "boundary_test.rar"
+            $res = Invoke-WinRARRepackAtomic -SourcePath $src -DestinationArchive $arc -Exclusions @("daemon", "native", ".temp", "*.tmp")
+            $res.Success | Should Be $true
+
+            $ext = Find-ExtractorTool -ArchiveExtension ".rar"
+            $ex = Expand-ArchiveAtomic -ArchivePath $arc -DestinationPath $dst -Extractor $ext -ExpectedMarkerRelativePath "lib\gradle-daemon-protocol-9.5.0.jar" -ReplaceTarget
+            $ex.Success | Should Be $true
+            Test-Path (Join-Path $dst "lib\gradle-daemon-protocol-9.5.0.jar") | Should Be $true
+            Test-Path (Join-Path $dst "lib\gradle-native-9.5.0.jar") | Should Be $true
+            Test-Path (Join-Path $dst "platforms\android-36\templates\AndroidManifest.template") | Should Be $true
+            Test-Path (Join-Path $dst "daemon\registry.bin") | Should Be $false
+            Test-Path (Join-Path $dst ".temp\dl.tmp") | Should Be $false
         }
     }
 

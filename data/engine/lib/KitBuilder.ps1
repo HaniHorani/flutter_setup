@@ -50,10 +50,19 @@ function Format-WinRARPackArguments {
     )
     $xFlags = New-Object System.Collections.Generic.List[string]
     foreach ($ex in $Exclusions) {
+        if ([string]::IsNullOrWhiteSpace($ex)) { continue }
         if ($ex.StartsWith("*")) {
+            # File glob (e.g. *.lock, *.lck, *.tmp)
             $xFlags.Add("-x$ex")
         } else {
-            $xFlags.Add("-x*$ex*")
+            # Directory-boundary exclusion ONLY: never use -x*$ex* substring wildcards,
+            # which destroy JARs like gradle-daemon-protocol-9.5.0.jar, gradle-native-9.5.0.jar,
+            # kotlin-daemon-client.jar, and AndroidManifest.template!
+            $cleanEx = $ex.Trim('\')
+            $xFlags.Add("-x$cleanEx")
+            $xFlags.Add("-x$cleanEx\*")
+            $xFlags.Add("-x*\$cleanEx")
+            $xFlags.Add("-x*\$cleanEx\*")
         }
     }
     $exStr = ($xFlags -join " ")
@@ -246,6 +255,10 @@ function New-MinimalGradleCacheArchive {
         }
 
         # 3. Verify 100% offline debug APK build using ONLY this lean GRADLE_USER_HOME!
+        if (-not $env:ANDROID_HOME) {
+            $hostSdkRoot = Find-AndroidSdkRoot -BaseSdkPath (Get-SafeInstallPaths).AndroidSdkRoot
+            if ($hostSdkRoot) { $env:ANDROID_HOME = $hostSdkRoot }
+        }
         Write-SetupLog -Message "Verifying offline APK build against lean GRADLE_USER_HOME..." -Level STEP
         $gradlew = Join-Path $tmpApp "android\gradlew.bat"
         $dRes = Invoke-BatchCommand -BatchPath $gradlew -ArgumentList @("assembleDebug", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
@@ -263,19 +276,56 @@ function New-MinimalGradleCacheArchive {
         if ($IncludeRelease) {
             Write-SetupLog -Message "Verifying offline release APK build..." -Level STEP
             $rRes = Invoke-BatchCommand -BatchPath $gradlew -ArgumentList @("assembleRelease", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
+            if ($rRes.ExitCode -ne 0) {
+                Write-SetupLog -Message "Offline release build needed missing release artifacts (e.g. armeabi_v7a_release/x86_64_release); warming via 'flutter build apk --release --no-pub'..." -Level WARN
+                $rWarm = Invoke-BatchCommand -BatchPath $FlutterBatPath -ArgumentList @("build", "apk", "--release", "--no-pub") -WorkingDirectory $tmpApp -TimeoutSeconds $TimeoutSeconds
+                if ($rWarm.ExitCode -eq 0) {
+                    $rRes = Invoke-BatchCommand -BatchPath $gradlew -ArgumentList @("assembleRelease", "--offline", "--no-daemon") -WorkingDirectory (Join-Path $tmpApp "android") -TimeoutSeconds $TimeoutSeconds
+                }
+            }
             if ($rRes.ExitCode -eq 0) {
-                Write-SetupLog -Message "Offline release APK build also SUCCEEDED!" -Level OK
+                Write-SetupLog -Message "Offline release APK build SUCCEEDED (debug + release 100% offline ready)!" -Level OK
             } else {
                 Write-SetupLog -Message "Release offline check skipped/warned (exit $($rRes.ExitCode)); debug cache verified." -Level WARN
             }
         }
 
-        # 4. Pack lean .gradle (transforms & daemon excluded via Get-ArchiveRepackExclusions)
-        return Invoke-WinRARRepackAtomic -SourcePath $tmpGradleHome -DestinationArchive $DestinationArchive -Exclusions (Get-ArchiveRepackExclusions -Target "Gradle") -IncludeRootFolder
+        # 4. Strip ONLY exact top-level runtime junk directories on disk BEFORE packing,
+        # so WinRAR never touches JARs inside wrapper\dists\ or caches\modules-2\!
+        foreach ($junkRel in @("daemon", "native", "notifications", "caches\transforms", "caches\build-cache-1", "caches\journal-1", "caches\buildOutputCleanup")) {
+            $junkFull = Join-Path $tmpGradleHome $junkRel
+            if (Test-Path $junkFull) {
+                Remove-Item -Path $junkFull -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+        # Also remove any versioned Gradle regenerated transforms/scripts caches (keep caches\modules-2 intact!)
+        $tmpCaches = Join-Path $tmpGradleHome "caches"
+        if (Test-Path $tmpCaches) {
+            Get-ChildItem -Path $tmpCaches -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -ne "modules-2" -and $_.Name -ne "jars-9" } |
+                ForEach-Object { Remove-Item -Path $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+
+        # Pack lean .gradle excluding ONLY lock/tmp files (zero wildcard directory stripping!)
+        $packRes = Invoke-WinRARRepackAtomic -SourcePath $tmpGradleHome -DestinationArchive $DestinationArchive -Exclusions @("*.lock", "*.lck", "*.tmp") -IncludeRootFolder
+        if (-not $packRes.Success) { return $packRes }
+
+        # 5. Mandatory post-pack integrity check: confirm critical Gradle runtime JARs survived inside the archive!
+        $unrar = Get-PortableUnRARExecutable
+        if ($unrar -and (Test-Path $DestinationArchive)) {
+            $arcEntries = & $unrar lb $DestinationArchive 2>$null
+            $hasDaemonProto = (@($arcEntries | Where-Object { $_ -match 'gradle-daemon-protocol-.*\.jar$' }).Count -gt 0)
+            $hasGradleNative = (@($arcEntries | Where-Object { $_ -match 'gradle-native-.*\.jar$' }).Count -gt 0)
+            if (-not $hasDaemonProto -or -not $hasGradleNative) {
+                return [PSCustomObject]@{ Success = $false; Error = "Post-pack verification FAILED: critical Gradle JARs (gradle-daemon-protocol / gradle-native) missing from $DestinationArchive!" }
+            }
+            Write-SetupLog -Message "Post-pack integrity verified: gradle-daemon-protocol & gradle-native JARs present in .gradle.rar." -Level OK
+        }
+        return $packRes
     } finally {
         $env:GRADLE_USER_HOME = $oldGradleHome
         if (Test-Path $tmpRoot) {
-            Remove-Item -Path $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-DirectoryForce -Path $tmpRoot
         }
     }
 }

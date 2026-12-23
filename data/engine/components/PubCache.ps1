@@ -19,6 +19,11 @@ function New-PubCacheComponent {
             if (Test-Path $hosted) {
                 $pkgs = @(Get-ChildItem -Path $hosted -Directory -ErrorAction SilentlyContinue)
                 if ($pkgs.Count -gt 0) {
+                    $hasLints = (@($pkgs | Where-Object { $_.Name -like 'flutter_lints-*' }).Count -gt 0)
+                    $hasIcons = (@($pkgs | Where-Object { $_.Name -like 'cupertino_icons-*' }).Count -gt 0)
+                    if (-not $hasLints -or -not $hasIcons) {
+                        return [PSCustomObject]@{ State = "Broken"; Version = $null; Path = $pubDir; Detail = "Old Pub\Cache missing offline Flutter template packages (flutter_lints/cupertino_icons)" }
+                    }
                     return [PSCustomObject]@{ State = "Healthy"; Version = $null; Path = $pubDir; Detail = "Pub\Cache present ($($pkgs.Count) packages)" }
                 }
             }

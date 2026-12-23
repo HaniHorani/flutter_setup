@@ -85,4 +85,29 @@ Describe "End-to-End Real WinRAR Pack, Atomic Extract & Isolated Component Tests
         Test-Path (Join-Path $destPlugins "flutter-intellij") | Should Be $true
         Test-Path (Join-Path $customPlugin "keep.txt") | Should Be $true
     }
+
+    It "verifies real data/packages/.gradle.rar and Android.rar contain critical runtime JARs and SDK templates" {
+        $unrar = Get-PortableUnRARExecutable
+        if (-not $unrar) { return }
+
+        $gradleArc = Join-Path $packagesDir ".gradle.rar"
+        if (Test-Path $gradleArc) {
+            $gList = & $unrar lb $gradleArc 2>$null
+            (@($gList | Where-Object { $_ -match 'gradle-daemon-protocol-.*\.jar$' })).Count | Should BeGreaterThan 0
+            (@($gList | Where-Object { $_ -match 'gradle-native-.*\.jar$' })).Count | Should BeGreaterThan 0
+            (@($gList | Where-Object { $_ -match 'kotlin-daemon-client-.*\.jar$' })).Count | Should BeGreaterThan 0
+            (@($gList | Where-Object { $_ -match 'armeabi_v7a_release.*\.jar$' })).Count | Should BeGreaterThan 0
+            (@($gList | Where-Object { $_ -match 'x86_64_release.*\.jar$' })).Count | Should BeGreaterThan 0
+            (@($gList | Where-Object { $_ -match 'arm64_v8a_release.*\.jar$' })).Count | Should BeGreaterThan 0
+        }
+
+        $sdkArc = Join-Path $packagesDir "Android.rar"
+        if (Test-Path $sdkArc) {
+            $sList = & $unrar lb $sdkArc 2>$null
+            ($sList -contains "platform-tools\adb.exe") | Should Be $true
+            ($sList -contains "cmdline-tools\latest\bin\sdkmanager.bat") | Should Be $true
+            ($sList -contains "platforms\android-36\android.jar") | Should Be $true
+            (@($sList | Where-Object { $_ -match 'AndroidManifest\.template$' })).Count | Should BeGreaterThan 0
+        }
+    }
 }
