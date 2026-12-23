@@ -247,6 +247,7 @@ try {
         DryRun               = $DryRun.IsPresent
         NonInteractive       = $NonInteractive.IsPresent
         PromptTimeoutSeconds = $PromptTimeoutSeconds
+        FlutterUpgrading     = $false
     }
 
     Write-SetupLog -Message "Mode=$Mode | Strategy=$ArchiveStrategy | Scope=$PathScope | Elevation=$elevationType" -Level INFO
@@ -259,7 +260,11 @@ try {
 
     foreach ($comp in $components) {
         if ($skipSet -contains $comp.Name.ToLowerInvariant()) {
-            $plan.Add([PSCustomObject]@{
+            if ($comp.Name -eq "Flutter" -and $action -in @("Update", "Reinstall")) {
+            $ctx.FlutterUpgrading = $true
+        }
+
+        $plan.Add([PSCustomObject]@{
                 Component  = $comp
                 TestResult = [PSCustomObject]@{ State = "Skipped"; Version = $null; Path = $null; Detail = "Skipped via -Skip" }
                 Source     = $null
@@ -274,7 +279,11 @@ try {
         $action = "Skip"
         $note = $testRes.Detail
 
-        if ($testRes.State -eq "Healthy" -and -not $Force) {
+        # When Flutter itself is being upgraded/reinstalled in Offline mode, also synchronize
+        # AndroidSdk, Gradle, and PubCache from the local kit so old pre-existing caches never mismatch!
+        $syncWithFlutter = $ctx.FlutterUpgrading -and ($Mode -eq "Offline") -and ($comp.Name -in @("AndroidSdk", "Gradle", "PubCache"))
+
+        if ($testRes.State -eq "Healthy" -and -not $Force -and -not $syncWithFlutter) {
             # Check if a newer version is available (when online or -Update)
             $source = & $comp.Resolve $ctx
             $availableVer = if ($source -and $source.OnlineVersion) { $source.OnlineVersion } elseif ($source -and $source.LocalVersion) { $source.LocalVersion } else { $null }
@@ -336,6 +345,10 @@ try {
                 }
                 $action = if ($testRes.State -eq "Healthy") { "Reinstall" } else { "Install" }
             }
+        }
+
+        if ($comp.Name -eq "Flutter" -and $action -in @("Update", "Reinstall")) {
+            $ctx.FlutterUpgrading = $true
         }
 
         $plan.Add([PSCustomObject]@{
@@ -480,6 +493,10 @@ try {
                 $statusByName[$comp.Name] = "SkippedByUser"
                 $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (User)"; Source = "-"; Path = "-" })
             } else {
+                # Ensure environment variables / PATH (e.g. ANDROID_HOME) are still configured even for pre-existing Healthy tools
+                if ($item.TestResult.Path) {
+                    & $comp.ApplyEnv $ctx $item.TestResult.Path
+                }
                 $statusByName[$comp.Name] = "Healthy"
                 $results.Add([PSCustomObject]@{ Name = $comp.Name; Status = "Skipped (Healthy)"; Source = "Existing"; Path = $item.TestResult.Path })
             }
